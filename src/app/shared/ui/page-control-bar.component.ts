@@ -101,6 +101,11 @@ import {
       max-width: 100%;
       flex: 0 1 auto;
 
+      &.pcb-segments-slot {
+        flex: 0 0 auto;
+        max-width: 100%;
+      }
+
       &:empty {
         display: none;
       }

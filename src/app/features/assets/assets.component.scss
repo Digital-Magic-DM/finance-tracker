@@ -23,8 +23,20 @@
 
 /* ── Top Page Control Bar Slots ───────────────────────────────────── */
 .assets-segments {
+  flex-wrap: wrap;
+
   .tab-icon {
     font-size: 17px;
+  }
+
+  @media (max-width: 640px) {
+    width: 100%;
+
+    .unified-pill-btn {
+      padding: 6px 10px;
+      font-size: 12px;
+      gap: 4px;
+    }
   }
 }
 

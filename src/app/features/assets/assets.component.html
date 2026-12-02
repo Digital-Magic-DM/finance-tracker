@@ -7,8 +7,20 @@
     [searchQuery]="searchQuery()"
     (searchQueryChange)="searchQuery.set($event)">
 
-    <!-- Primary Segment Navigation (Stocks, Mutual Funds, Bonds) -->
+    <!-- Primary Segment Navigation (All, Stocks, Mutual Funds, Bonds & FDs, Bank & Cash) -->
     <div bar-left class="unified-pill-group assets-segments" role="tablist" aria-label="Asset Segments">
+      <button
+        type="button"
+        class="unified-pill-btn"
+        [class.active]="mainAssetTab() === 'all'"
+        (click)="setMainAssetTab('all')"
+        role="tab"
+        [attr.aria-selected]="mainAssetTab() === 'all'">
+        <span class="material-icons tab-icon">apps</span>
+        <span class="tab-label">All</span>
+        <span class="tab-badge">{{ allVisibleAssets().length }}</span>
+      </button>
+
       <button
         type="button"
         class="unified-pill-btn"
@@ -41,8 +53,20 @@
         role="tab"
         [attr.aria-selected]="mainAssetTab() === 'bonds'">
         <span class="material-icons tab-icon">account_balance</span>
-        <span class="tab-label">Bonds &amp; Fixed</span>
+        <span class="tab-label">Bonds &amp; FDs</span>
         <span class="tab-badge">{{ growwBondsAssets().length }}</span>
+      </button>
+
+      <button
+        type="button"
+        class="unified-pill-btn"
+        [class.active]="mainAssetTab() === 'bank_cash'"
+        (click)="setMainAssetTab('bank_cash')"
+        role="tab"
+        [attr.aria-selected]="mainAssetTab() === 'bank_cash'">
+        <span class="material-icons tab-icon">savings</span>
+        <span class="tab-label">Bank &amp; Cash</span>
+        <span class="tab-badge">{{ bankCashOnlyAssets().length }}</span>
       </button>
     </div>
 
@@ -149,120 +173,152 @@
   </ng-template>
 
   <!-- Segment Sub-Navigation / Filters Strip -->
-  <div class="segment-subnav-strip">
-    @if (mainAssetTab() === 'stocks') {
-      <div class="pill-filter-group">
-        <button
-          type="button"
-          class="groww-pill-btn"
-          [class.active]="stockCategoryFilter() === 'ALL'"
-          (click)="setStockCategoryFilter('ALL')">
-          All
+  @if (mainAssetTab() !== 'all' && mainAssetTab() !== 'bank_cash') {
+    <div class="segment-subnav-strip">
+      @if (mainAssetTab() === 'stocks') {
+        <div class="pill-filter-group">
+          <button
+            type="button"
+            class="groww-pill-btn"
+            [class.active]="stockCategoryFilter() === 'ALL'"
+            (click)="setStockCategoryFilter('ALL')">
+            All Equities
+          </button>
+          <button
+            type="button"
+            class="groww-pill-btn"
+            [class.active]="stockCategoryFilter() === 'STOCKS'"
+            (click)="setStockCategoryFilter('STOCKS')">
+            Stocks
+          </button>
+          <button
+            type="button"
+            class="groww-pill-btn"
+            [class.active]="stockCategoryFilter() === 'US_STOCKS'"
+            (click)="setStockCategoryFilter('US_STOCKS')">
+            US Stocks
+          </button>
+          <button
+            type="button"
+            class="groww-pill-btn"
+            [class.active]="stockCategoryFilter() === 'BONDS'"
+            (click)="setStockCategoryFilter('BONDS')">
+            Gold / SGB
+          </button>
+        </div>
+
+        <div class="sub-filter-gainers-group">
+          <button type="button" class="filter-pill-sm" [class.active]="subFilter() === 'all'" (click)="subFilter.set('all')">All</button>
+          <button type="button" class="filter-pill-sm" [class.active]="subFilter() === 'gainers'" (click)="subFilter.set('gainers')">Gainers</button>
+          <button type="button" class="filter-pill-sm" [class.active]="subFilter() === 'losers'" (click)="subFilter.set('losers')">Losers</button>
+        </div>
+      }
+
+      @if (mainAssetTab() === 'mutual_funds') {
+        <div class="mf-subnav-tabs">
+          <button
+            type="button"
+            class="mf-subnav-btn"
+            [class.active]="mfSubTab() === 'dashboard'"
+            (click)="setMfSubTab('dashboard')">
+            Dashboard
+          </button>
+          <button
+            type="button"
+            class="mf-subnav-btn"
+            [class.active]="mfSubTab() === 'sips'"
+            (click)="setMfSubTab('sips')">
+            SIPs ({{ activeSipsList().length }})
+          </button>
+        </div>
+      }
+
+      @if (mainAssetTab() === 'bonds') {
+        <div class="pill-filter-group">
+          <button
+            type="button"
+            class="groww-pill-btn"
+            [class.active]="bondCategoryFilter() === 'ALL'"
+            (click)="setBondCategoryFilter('ALL')">
+            All
+          </button>
+          <button
+            type="button"
+            class="groww-pill-btn"
+            [class.active]="bondCategoryFilter() === 'BONDS'"
+            (click)="setBondCategoryFilter('BONDS')">
+            Bonds
+          </button>
+          <button
+            type="button"
+            class="groww-pill-btn"
+            [class.active]="bondCategoryFilter() === 'FD'"
+            (click)="setBondCategoryFilter('FD')">
+            Fixed Deposits
+          </button>
+        </div>
+      }
+    </div>
+  }
+
+  <!-- ═════════════════════════════════════════════════════════════════ -->
+  <!-- 0. ALL HOLDINGS SUMMARY VIEW                                      -->
+  <!-- ═════════════════════════════════════════════════════════════════ -->
+  @if (mainAssetTab() === 'all') {
+    <app-hero-summary-card
+      label="Total portfolio"
+      [count]="allVisibleAssets().length"
+      [mainAmount]="allMainAmount()"
+      [metrics]="allHeroMetrics()"
+      [hideAmounts]="hideAmounts()"
+      (hideAmountsToggle)="toggleHideAmounts()">
+      <div hero-actions class="hero-action-buttons">
+        <button type="button" class="btn-hero-analyse" (click)="openAnalysisModal()" title="View Overall Portfolio Analysis">
+          <span class="material-icons analyse-icon">query_stats</span>
+          <span class="analyse-text">Analyse</span>
         </button>
-        <button
-          type="button"
-          class="groww-pill-btn"
-          [class.active]="stockCategoryFilter() === 'STOCKS'"
-          (click)="setStockCategoryFilter('STOCKS')">
-          Stocks
-        </button>
-        <button
-          type="button"
-          class="groww-pill-btn"
-          [class.active]="stockCategoryFilter() === 'US_STOCKS'"
-          (click)="setStockCategoryFilter('US_STOCKS')">
-          US Stocks
-        </button>
-        <button
-          type="button"
-          class="groww-pill-btn"
-          [class.active]="stockCategoryFilter() === 'BONDS'"
-          (click)="setStockCategoryFilter('BONDS')">
-          Gold / SGB
+        <button type="button" class="btn-hero-icon" (click)="refreshStocks(growwStocksAssets()); refreshMutualFunds(false, growwMfAssets())" [disabled]="refreshingStocks() || refreshingMFs()" title="Sync Live Prices & NAVs">
+          <span class="material-icons" [class.spin]="refreshingStocks() || refreshingMFs()">sync</span>
         </button>
       </div>
+    </app-hero-summary-card>
 
-      <div class="sub-filter-gainers-group">
-        <button type="button" class="filter-pill-sm" [class.active]="subFilter() === 'all'" (click)="subFilter.set('all')">All</button>
-        <button type="button" class="filter-pill-sm" [class.active]="subFilter() === 'gainers'" (click)="subFilter.set('gainers')">Gainers</button>
-        <button type="button" class="filter-pill-sm" [class.active]="subFilter() === 'losers'" (click)="subFilter.set('losers')">Losers</button>
+    @if (allVisibleAssets().length === 0) {
+      <div class="card" style="margin-top: 24px;">
+        <app-empty-state
+          icon="account_balance_wallet"
+          title="No holdings tracked yet"
+          description="Add stocks, mutual funds, bonds, fixed deposits, or bank & cash accounts to view your full portfolio here.">
+        </app-empty-state>
       </div>
     }
-
-    @if (mainAssetTab() === 'mutual_funds') {
-      <div class="mf-subnav-tabs">
-        <button
-          type="button"
-          class="mf-subnav-btn"
-          [class.active]="mfSubTab() === 'dashboard'"
-          (click)="setMfSubTab('dashboard')">
-          Dashboard
-        </button>
-        <button
-          type="button"
-          class="mf-subnav-btn"
-          [class.active]="mfSubTab() === 'sips'"
-          (click)="setMfSubTab('sips')">
-          SIPs ({{ activeSipsList().length }})
-        </button>
-      </div>
-    }
-
-    @if (mainAssetTab() === 'bonds') {
-      <div class="pill-filter-group">
-        <button
-          type="button"
-          class="groww-pill-btn"
-          [class.active]="bondCategoryFilter() === 'ALL'"
-          (click)="setBondCategoryFilter('ALL')">
-          All
-        </button>
-        <button
-          type="button"
-          class="groww-pill-btn"
-          [class.active]="bondCategoryFilter() === 'BONDS'"
-          (click)="setBondCategoryFilter('BONDS')">
-          Bonds
-        </button>
-        <button
-          type="button"
-          class="groww-pill-btn"
-          [class.active]="bondCategoryFilter() === 'FD'"
-          (click)="setBondCategoryFilter('FD')">
-          Fixed Deposits
-        </button>
-        <button
-          type="button"
-          class="groww-pill-btn"
-          [class.active]="bondCategoryFilter() === 'BANK_CASH'"
-          (click)="setBondCategoryFilter('BANK_CASH')">
-          Bank &amp; Cash
-        </button>
-      </div>
-    }
-  </div>
+  }
 
   <!-- ═════════════════════════════════════════════════════════════════ -->
   <!-- 1. STOCKS & EQUITY VIEW                                           -->
   <!-- ═════════════════════════════════════════════════════════════════ -->
-  @if (mainAssetTab() === 'stocks') {
-    <app-hero-summary-card
-      label="Holdings"
-      [count]="growwStocksAssets().length"
-      [mainAmount]="stocksMainAmount()"
-      [metrics]="stocksHeroMetrics()"
-      [hideAmounts]="hideAmounts()"
-      (hideAmountsToggle)="toggleHideAmounts()">
-      <div hero-actions class="hero-action-buttons">
-        <button type="button" class="btn-hero-analyse" (click)="openAnalysisModal()" title="View Portfolio Growth & Allocation Analysis">
-          <span class="material-icons analyse-icon">query_stats</span>
-          <span class="analyse-text">Analyse</span>
-        </button>
-        <button type="button" class="btn-hero-icon" (click)="refreshStocks(growwStocksAssets())" [disabled]="refreshingStocks()" title="Refresh Stock Prices">
-          <span class="material-icons" [class.spin]="refreshingStocks()">sync</span>
-        </button>
-      </div>
-    </app-hero-summary-card>
+  @if (mainAssetTab() === 'stocks' || (mainAssetTab() === 'all' && growwStocksAssets().length > 0)) {
+    @if (mainAssetTab() === 'stocks') {
+      <app-hero-summary-card
+        label="Holdings"
+        [count]="growwStocksAssets().length"
+        [mainAmount]="stocksMainAmount()"
+        [metrics]="stocksHeroMetrics()"
+        [hideAmounts]="hideAmounts()"
+        (hideAmountsToggle)="toggleHideAmounts()">
+        <div hero-actions class="hero-action-buttons">
+          <button type="button" class="btn-hero-analyse" (click)="openAnalysisModal()" title="View Portfolio Growth & Allocation Analysis">
+            <span class="material-icons analyse-icon">query_stats</span>
+            <span class="analyse-text">Analyse</span>
+          </button>
+          <button type="button" class="btn-hero-icon" (click)="refreshStocks(growwStocksAssets())" [disabled]="refreshingStocks()" title="Refresh Stock Prices">
+            <span class="material-icons" [class.spin]="refreshingStocks()">sync</span>
+          </button>
+        </div>
+      </app-hero-summary-card>
+    } @else {
+      <h3 class="section-sub-heading">Stocks &amp; Equity ({{ growwStocksAssets().length }})</h3>
+    }
 
     <!-- Holdings Table (Desktop) / Mobile Cards -->
     @if (growwStocksAssets().length > 0) {
@@ -498,39 +554,43 @@
           </div>
         }
       </div>
-    } @else {
-      <div class="card" style="margin-top: 24px;">
-        <app-empty-state
-          icon="show_chart"
-          title="No stock holdings found"
-          description="Add a stock or import your portfolio from Groww / INDmoney to see your live holdings.">
-        </app-empty-state>
-      </div>
-    }
+      } @else if (mainAssetTab() === 'stocks') {
+        <div class="card" style="margin-top: 24px;">
+          <app-empty-state
+            icon="show_chart"
+            title="No stock holdings found"
+            description="Add a stock or import your portfolio from Groww / INDmoney to see your live holdings.">
+          </app-empty-state>
+        </div>
+      }
   }
 
   <!-- ═════════════════════════════════════════════════════════════════ -->
   <!-- 2. MUTUAL FUNDS VIEW                                              -->
   <!-- ═════════════════════════════════════════════════════════════════ -->
-  @if (mainAssetTab() === 'mutual_funds') {
-    @if (mfSubTab() === 'dashboard') {
-      <app-hero-summary-card
-        label="Current value"
-        [count]="growwMfAssets().length"
-        [mainAmount]="mfMainAmount()"
-        [metrics]="mfHeroMetrics()"
-        [hideAmounts]="hideAmounts()"
-        (hideAmountsToggle)="toggleHideAmounts()">
-        <div hero-actions class="hero-action-buttons">
-          <button type="button" class="btn-hero-analyse" (click)="openAnalysisModal()" title="View MF Portfolio Analysis">
-            <span class="material-icons analyse-icon">query_stats</span>
-            <span class="analyse-text">Analyse</span>
-          </button>
-          <button type="button" class="btn-hero-icon" (click)="refreshMutualFunds(true, growwMfAssets())" [disabled]="refreshingMFs()" title="Force Refresh NAVs">
-            <span class="material-icons" [class.spin]="refreshingMFs()">sync</span>
-          </button>
-        </div>
-      </app-hero-summary-card>
+  @if (mainAssetTab() === 'mutual_funds' || (mainAssetTab() === 'all' && growwMfAssets().length > 0)) {
+    @if ((mainAssetTab() === 'mutual_funds' && mfSubTab() === 'dashboard') || mainAssetTab() === 'all') {
+      @if (mainAssetTab() === 'mutual_funds') {
+        <app-hero-summary-card
+          label="Current value"
+          [count]="growwMfAssets().length"
+          [mainAmount]="mfMainAmount()"
+          [metrics]="mfHeroMetrics()"
+          [hideAmounts]="hideAmounts()"
+          (hideAmountsToggle)="toggleHideAmounts()">
+          <div hero-actions class="hero-action-buttons">
+            <button type="button" class="btn-hero-analyse" (click)="openAnalysisModal()" title="View MF Portfolio Analysis">
+              <span class="material-icons analyse-icon">query_stats</span>
+              <span class="analyse-text">Analyse</span>
+            </button>
+            <button type="button" class="btn-hero-icon" (click)="refreshMutualFunds(true, growwMfAssets())" [disabled]="refreshingMFs()" title="Force Refresh NAVs">
+              <span class="material-icons" [class.spin]="refreshingMFs()">sync</span>
+            </button>
+          </div>
+        </app-hero-summary-card>
+      } @else {
+        <h3 class="section-sub-heading">Mutual Funds ({{ growwMfAssets().length }})</h3>
+      }
 
       <!-- Mutual Funds Grid Table (Desktop) / Cards (Mobile) -->
       @if (growwMfAssets().length > 0) {
@@ -740,7 +800,7 @@
             </div>
           }
         </div>
-      } @else {
+      } @else if (mainAssetTab() === 'mutual_funds') {
         <div class="card" style="margin-top: 24px;">
           <app-empty-state
             icon="pie_chart"
@@ -752,7 +812,7 @@
     }
 
     <!-- Sub-Tab: SIPS -->
-    @if (mfSubTab() === 'sips') {
+    @if (mainAssetTab() === 'mutual_funds' && mfSubTab() === 'sips') {
       <app-hero-summary-card
         label="Monthly SIP amount"
         [mainAmount]="sipMainAmount()"
@@ -793,34 +853,53 @@
   }
 
   <!-- ═════════════════════════════════════════════════════════════════ -->
-  <!-- 3. BONDS, DEPOSITS & BANK ACCOUNTS VIEW                           -->
+  <!-- 3. BONDS, FIXED DEPOSITS & BANK/CASH VIEW                         -->
   <!-- ═════════════════════════════════════════════════════════════════ -->
-  @if (mainAssetTab() === 'bonds') {
-    <app-hero-summary-card
-      [label]="isBankCashSummary() ? 'Total balance' : 'Invested'"
-      [count]="growwBondsAssets().length"
-      [mainAmount]="bondsMainAmount()"
-      [metrics]="bondsHeroMetrics()"
-      [hideAmounts]="hideAmounts()"
-      (hideAmountsToggle)="toggleHideAmounts()">
-      <div hero-actions class="hero-action-buttons">
-        <button type="button" class="btn-hero-analyse" (click)="openAnalysisModal()" title="View Bonds, FD &amp; Bank Analysis">
-          <span class="material-icons analyse-icon">query_stats</span>
-          <span class="analyse-text">Analyse</span>
-        </button>
-        @if (onlyBondsAssets().length > 0 && bondCategoryFilter() !== 'BANK_CASH') {
-          <button type="button" class="btn-hero-analyse" title="Payout Schedule & Cash Flow">
-            <span class="material-icons analyse-icon">calendar_today</span>
-            <span class="analyse-text">Payout</span>
+  @if (mainAssetTab() === 'bonds' || mainAssetTab() === 'bank_cash' || (mainAssetTab() === 'all' && (growwBondsAssets().length > 0 || bankCashOnlyAssets().length > 0))) {
+    @if (mainAssetTab() === 'bonds') {
+      <app-hero-summary-card
+        label="Invested"
+        [count]="growwBondsAssets().length"
+        [mainAmount]="bondsMainAmount()"
+        [metrics]="bondsHeroMetrics()"
+        [hideAmounts]="hideAmounts()"
+        (hideAmountsToggle)="toggleHideAmounts()">
+        <div hero-actions class="hero-action-buttons">
+          <button type="button" class="btn-hero-analyse" (click)="openAnalysisModal()" title="View Bonds &amp; FD Analysis">
+            <span class="material-icons analyse-icon">query_stats</span>
+            <span class="analyse-text">Analyse</span>
           </button>
-        }
-      </div>
-    </app-hero-summary-card>
+          @if (onlyBondsAssets().length > 0) {
+            <button type="button" class="btn-hero-analyse" title="Payout Schedule & Cash Flow">
+              <span class="material-icons analyse-icon">calendar_today</span>
+              <span class="analyse-text">Payout</span>
+            </button>
+          }
+        </div>
+      </app-hero-summary-card>
+    }
 
-    @if (growwBondsAssets().length > 0) {
+    @if (mainAssetTab() === 'bank_cash') {
+      <app-hero-summary-card
+        label="Total balance"
+        [count]="bankCashOnlyAssets().length"
+        [mainAmount]="bankCashMainAmount()"
+        [metrics]="bankCashHeroMetrics()"
+        [hideAmounts]="hideAmounts()"
+        (hideAmountsToggle)="toggleHideAmounts()">
+        <div hero-actions class="hero-action-buttons">
+          <button type="button" class="btn-hero-analyse" (click)="openAnalysisModal()" title="View Bank &amp; Cash Analysis">
+            <span class="material-icons analyse-icon">query_stats</span>
+            <span class="analyse-text">Analyse</span>
+          </button>
+        </div>
+      </app-hero-summary-card>
+    }
+
+    @if ((mainAssetTab() === 'bonds' && growwBondsAssets().length > 0) || (mainAssetTab() === 'bank_cash' && bankCashOnlyAssets().length > 0) || mainAssetTab() === 'all') {
       <!-- 3A. Actual Bonds & SGBs Section -->
-      @if (onlyBondsAssets().length > 0) {
-        @if (bankAndDepositAssets().length > 0) {
+      @if ((mainAssetTab() === 'bonds' || mainAssetTab() === 'all') && onlyBondsAssets().length > 0) {
+        @if (mainAssetTab() === 'all' || bankAndDepositAssets().length > 0) {
           <h3 class="section-sub-heading">Bonds &amp; SGBs ({{ onlyBondsAssets().length }})</h3>
         }
         <div class="groww-grid-table unified-grid-table desktop-only">
@@ -995,8 +1074,10 @@
 
       <!-- 3B. Bank Accounts, Fixed Deposits & Cash Section -->
       @if (bankAndDepositAssets().length > 0) {
-        @if (onlyBondsAssets().length > 0) {
-          <h3 class="section-sub-heading">Bank Accounts, FDs &amp; Cash ({{ bankAndDepositAssets().length }})</h3>
+        @if (mainAssetTab() === 'all') {
+          <h3 class="section-sub-heading">Fixed Deposits, Bank &amp; Cash ({{ bankAndDepositAssets().length }})</h3>
+        } @else if (mainAssetTab() === 'bonds' && onlyBondsAssets().length > 0) {
+          <h3 class="section-sub-heading">Fixed Deposits ({{ bankAndDepositAssets().length }})</h3>
         }
         <div class="groww-grid-table unified-grid-table desktop-only">
           <div class="bonds-grid-header unified-grid-header">
@@ -1199,12 +1280,20 @@
           }
         </div>
       }
-    } @else {
+    } @else if (mainAssetTab() === 'bonds') {
       <div class="card" style="margin-top: 24px;">
         <app-empty-state
           icon="account_balance"
-          title="No bonds, deposits, or bank accounts"
-          description="Track corporate bonds (NCDs), Sovereign Gold Bonds (SGB), Fixed Deposits, Savings Accounts, or Cash.">
+          title="No bonds or fixed deposits"
+          description="Track corporate bonds (NCDs), Sovereign Gold Bonds (SGB), or Fixed Deposits here.">
+        </app-empty-state>
+      </div>
+    } @else if (mainAssetTab() === 'bank_cash') {
+      <div class="card" style="margin-top: 24px;">
+        <app-empty-state
+          icon="savings"
+          title="No bank accounts or cash tracked"
+          description="Add Savings Accounts or Physical Cash in Hand to track your liquid balances.">
         </app-empty-state>
       </div>
     }

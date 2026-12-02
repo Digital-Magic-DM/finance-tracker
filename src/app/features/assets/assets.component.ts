@@ -97,10 +97,10 @@ export class AssetsComponent implements OnInit {
     private route = inject(ActivatedRoute);
 
     // ── Modern Groww Segment & View States ──
-    mainAssetTab = signal<'stocks' | 'mutual_funds' | 'bonds'>('stocks');
+    mainAssetTab = signal<'all' | 'stocks' | 'mutual_funds' | 'bonds' | 'bank_cash'>('all');
     mfSubTab = signal<'dashboard' | 'sips'>('dashboard');
     stockCategoryFilter = signal<'ALL' | 'STOCKS' | 'US_STOCKS' | 'BONDS'>('ALL');
-    bondCategoryFilter = signal<'ALL' | 'BONDS' | 'FD' | 'BANK_CASH'>('ALL');
+    bondCategoryFilter = signal<'ALL' | 'BONDS' | 'FD'>('ALL');
 
     readonly stockSuggMenu = viewChild<FloatingMenuTriggerDirective>('stockSuggMenu');
 
@@ -129,19 +129,29 @@ export class AssetsComponent implements OnInit {
     showAnalysisModal = signal(false);
     analysisTimePeriod = signal<'1M' | '3M' | '6M' | '1Y' | '3Y' | 'ALL'>('1Y');
 
+    private isSgbAsset(a: Asset): boolean {
+        return (
+            a.type === AssetType.Gold &&
+            (!!a.subType?.includes('SGB') ||
+                !!a.name?.toLowerCase().includes('sgb') ||
+                !!a.name?.toLowerCase().includes('goldbond'))
+        );
+    }
+
     // ── Segment-Specific Asset Collections ──
     growwStocksAssets = computed(() => {
         const list = this.activeAssets();
         const cat = this.stockCategoryFilter();
         const q = this.searchQuery().trim().toLowerCase();
         let res = list.filter(a => {
-            const isStockLike = a.type === AssetType.Stock || 
-                                a.type === AssetType.USStock || 
-                                a.type === AssetType.ETF || 
-                                a.type === AssetType.Gold || 
-                                a.type === AssetType.Crypto || 
+            const isStockLike = a.type === AssetType.Stock ||
+                                a.type === AssetType.USStock ||
+                                a.type === AssetType.ETF ||
+                                (a.type === AssetType.Gold && !this.isSgbAsset(a)) ||
+                                a.type === AssetType.Crypto ||
+                                a.type === AssetType.RealEstate ||
                                 a.type === AssetType.Other;
-            if (!isStockLike) return false;
+            if (!isStockLike && !(cat === 'BONDS' && a.type === AssetType.Gold)) return false;
 
             if (cat === 'STOCKS') return this.isIndianAsset(a) && (a.type === AssetType.Stock || a.type === AssetType.ETF);
             if (cat === 'US_STOCKS') return this.isUSAsset(a);
@@ -183,15 +193,12 @@ export class AssetsComponent implements OnInit {
     growwBondsAssets = computed(() => {
         const cat = this.bondCategoryFilter();
         let list = this.activeAssets().filter(a => {
-            const isSgb = a.type === AssetType.Gold && (a.subType?.includes('SGB') || a.name?.toLowerCase().includes('sgb') || a.name?.toLowerCase().includes('goldbond'));
-            const isBond = a.type === AssetType.Bond || isSgb;
+            const isBond = a.type === AssetType.Bond || this.isSgbAsset(a);
             const isFd = a.type === AssetType.FixedDeposit;
-            const isBankCash = a.type === AssetType.SavingsAccount || a.type === AssetType.Cash;
 
             if (cat === 'BONDS') return isBond;
             if (cat === 'FD') return isFd;
-            if (cat === 'BANK_CASH') return isBankCash;
-            return isBond || isFd || isBankCash;
+            return isBond || isFd;
         });
         const q = this.searchQuery().trim().toLowerCase();
         if (q) {
@@ -208,13 +215,38 @@ export class AssetsComponent implements OnInit {
         this.growwBondsAssets().filter(a => a.type === AssetType.Bond || a.type === AssetType.Gold)
     );
 
-    bankAndDepositAssets = computed(() =>
-        this.growwBondsAssets().filter(a =>
-            a.type === AssetType.FixedDeposit ||
-            a.type === AssetType.SavingsAccount ||
-            a.type === AssetType.Cash
-        )
+    fdOnlyAssets = computed(() =>
+        this.growwBondsAssets().filter(a => a.type === AssetType.FixedDeposit)
     );
+
+    bankCashOnlyAssets = computed(() => {
+        let list = this.activeAssets().filter(
+            a => a.type === AssetType.SavingsAccount || a.type === AssetType.Cash
+        );
+        const q = this.searchQuery().trim().toLowerCase();
+        if (q) {
+            list = list.filter(a =>
+                (a.name && a.name.toLowerCase().includes(q)) ||
+                (a.symbol && a.symbol.toLowerCase().includes(q)) ||
+                (a.subType && a.subType.toLowerCase().includes(q))
+            );
+        }
+        return this.sortAssetList(list);
+    });
+
+    bankAndDepositAssets = computed(() => {
+        const tab = this.mainAssetTab();
+        if (tab === 'bank_cash') return this.bankCashOnlyAssets();
+        if (tab === 'bonds') return this.fdOnlyAssets();
+        return this.sortAssetList([...this.fdOnlyAssets(), ...this.bankCashOnlyAssets()]);
+    });
+
+    allVisibleAssets = computed(() => [
+        ...this.growwStocksAssets(),
+        ...this.growwMfAssets(),
+        ...this.growwBondsAssets(),
+        ...this.bankCashOnlyAssets(),
+    ]);
 
     // ── Segment Financial Totals ──
     stocksInvested = computed(() => this.growwStocksAssets().reduce((sum, a) => sum + (a.buyPrice * a.quantity * this.getFxRate(a)), 0));
@@ -306,26 +338,102 @@ export class AssetsComponent implements OnInit {
     bondsMaturity = computed(() => this.bondsInvested() + this.bondsUpcoming());
 
     bankSavingsTotal = computed(() =>
-        this.growwBondsAssets()
+        this.bankCashOnlyAssets()
             .filter(a => a.type === AssetType.SavingsAccount)
             .reduce((sum, a) => sum + this.getAssetValue(a), 0)
     );
 
     bankCashTotal = computed(() =>
-        this.growwBondsAssets()
+        this.bankCashOnlyAssets()
             .filter(a => a.type === AssetType.Cash)
             .reduce((sum, a) => sum + this.getAssetValue(a), 0)
     );
 
     fdTotal = computed(() =>
-        this.growwBondsAssets()
-            .filter(a => a.type === AssetType.FixedDeposit)
-            .reduce((sum, a) => sum + (a.buyPrice * a.quantity), 0)
+        this.fdOnlyAssets().reduce((sum, a) => sum + (a.buyPrice * a.quantity), 0)
     );
 
     bankAnnualInterest = computed(() =>
-        this.bankAndDepositAssets().reduce((sum, a) => sum + this.getAnnualInterest(a), 0)
+        this.bankCashOnlyAssets().reduce((sum, a) => sum + this.getAnnualInterest(a), 0)
     );
+
+    allAssetsInvested = computed(() =>
+        this.allVisibleAssets().reduce((sum, a) => {
+            if (a.type === AssetType.SavingsAccount || a.type === AssetType.Cash) {
+                return sum + this.getAssetValue(a);
+            }
+            return sum + (a.buyPrice * a.quantity * this.getFxRate(a));
+        }, 0)
+    );
+
+    allAssetsCurrentVal = computed(() =>
+        this.allVisibleAssets().reduce((sum, a) => sum + this.getAssetValue(a), 0)
+    );
+
+    allAssetsTotalGain = computed(() => this.allAssetsCurrentVal() - this.allAssetsInvested());
+    allAssetsTotalGainPct = computed(() => {
+        const inv = this.allAssetsInvested();
+        return inv > 0 ? (this.allAssetsTotalGain() / inv) * 100 : 0;
+    });
+
+    allAssets1DGain = computed(() =>
+        this.allVisibleAssets().reduce((sum, a) => {
+            if (!a.currentPrice || !a.dailyChange) return sum;
+            return sum + (a.quantity * a.currentPrice * this.getFxRate(a) * (a.dailyChange / 100));
+        }, 0)
+    );
+
+    allAssets1DGainPct = computed(() => {
+        const val = this.allAssetsCurrentVal();
+        return val > 0 ? (this.allAssets1DGain() / val) * 100 : 0;
+    });
+
+    allMainAmount = computed(() => `₹${this.formatNum(this.allAssetsCurrentVal(), '1.2-2')}`);
+
+    allHeroMetrics = computed<HeroMetricItem[]>(() => [
+        {
+            label: 'Invested value',
+            value: `₹${this.formatNum(this.allAssetsInvested(), '1.2-2')}`,
+        },
+        {
+            label: '1D returns',
+            value: this.formatSignedInr(this.allAssets1DGain(), '1.2-2'),
+            subValue: `(${this.formatSignedPct(this.allAssets1DGainPct())})`,
+            tone: this.allAssets1DGain() >= 0 ? 'positive' : 'negative',
+        },
+        {
+            label: 'Total returns',
+            value: this.formatSignedInr(this.allAssetsTotalGain(), '1.2-2'),
+            subValue: `(${this.formatSignedPct(this.allAssetsTotalGainPct())})`,
+            tone: this.allAssetsTotalGain() >= 0 ? 'positive' : 'negative',
+        },
+        {
+            label: 'Bank & Cash',
+            value: `₹${this.formatNum(this.bankSavingsTotal() + this.bankCashTotal(), '1.0-0')}`,
+            tone: 'teal',
+        },
+    ]);
+
+    bankCashMainAmount = computed(() =>
+        `₹${this.formatNum(this.bankSavingsTotal() + this.bankCashTotal(), '1.0-0')}`
+    );
+
+    bankCashHeroMetrics = computed<HeroMetricItem[]>(() => [
+        {
+            label: 'Savings Accounts',
+            value: `₹${this.formatNum(this.bankSavingsTotal(), '1.0-0')}`,
+        },
+        {
+            label: 'Cash in Hand',
+            value: `₹${this.formatNum(this.bankCashTotal(), '1.0-0')}`,
+        },
+        {
+            label: 'Est. Annual Interest',
+            value: `+₹${this.formatNum(this.bankAnnualInterest(), '1.0-0')}`,
+            subValue: '/ yr',
+            tone: 'teal',
+        },
+    ]);
 
     private formatNum(val: number, digits = '1.2-2'): string {
         return formatNumber(Number.isFinite(val) ? val : 0, 'en-US', digits);
@@ -392,31 +500,36 @@ export class AssetsComponent implements OnInit {
     sipMainAmount = computed(() => `₹${this.formatNum(this.totalMonthlySipAmount(), '1.0-0')}`);
 
     isBankCashSummary = computed(
-        () => this.bondCategoryFilter() === 'BANK_CASH' || (this.onlyBondsAssets().length === 0 && this.bankAndDepositAssets().length > 0)
+        () => this.mainAssetTab() === 'bank_cash' || (this.onlyBondsAssets().length === 0 && this.fdOnlyAssets().length > 0 && this.bondCategoryFilter() === 'FD')
     );
 
     bondsMainAmount = computed(() => `₹${this.formatNum(this.bondsInvested(), '1.0-0')}`);
 
     bondsHeroMetrics = computed<HeroMetricItem[]>(() => {
-        if (this.isBankCashSummary()) {
+        if (this.bondCategoryFilter() === 'FD') {
             return [
-                {
-                    label: 'Savings & Cash',
-                    value: `₹${this.formatNum(this.bankSavingsTotal() + this.bankCashTotal(), '1.0-0')}`,
-                },
                 {
                     label: 'Fixed Deposits',
                     value: `₹${this.formatNum(this.fdTotal(), '1.0-0')}`,
                 },
                 {
                     label: 'Est. Annual Interest',
-                    value: `+₹${this.formatNum(this.bankAnnualInterest(), '1.0-0')}`,
+                    value: `+₹${this.formatNum(this.fdOnlyAssets().reduce((s, a) => s + this.getAnnualInterest(a), 0), '1.0-0')}`,
                     subValue: '/ yr',
+                    tone: 'teal',
+                },
+                {
+                    label: 'Total maturity',
+                    value: `₹${this.formatNum(this.fdOnlyAssets().reduce((s, a) => s + this.getFdMaturityValue(a), 0), '1.0-0')}`,
                     tone: 'teal',
                 },
             ];
         }
         return [
+            {
+                label: 'Fixed Deposits',
+                value: `₹${this.formatNum(this.fdTotal(), '1.0-0')}`,
+            },
             {
                 label: 'Received',
                 value: `₹${this.formatNum(this.bondsReceived(), '1.0-0')}`,
@@ -469,7 +582,7 @@ export class AssetsComponent implements OnInit {
         return this.getTypeLabel(asset.type);
     }
 
-    setBondCategoryFilter(cat: 'ALL' | 'BONDS' | 'FD' | 'BANK_CASH') {
+    setBondCategoryFilter(cat: 'ALL' | 'BONDS' | 'FD') {
         this.bondCategoryFilter.set(cat);
     }
 
@@ -539,12 +652,8 @@ export class AssetsComponent implements OnInit {
 
     openAnalysisModal() {
         FloatingMenuTriggerDirective.closeAll();
-        const tab =
-            this.mainAssetTab() === 'bonds' && this.bondCategoryFilter() === 'BANK_CASH'
-                ? 'bank_cash'
-                : this.mainAssetTab();
         this.router.navigate(['/app/assets/analysis'], {
-            queryParams: { tab }
+            queryParams: { tab: this.mainAssetTab() }
         });
     }
 
@@ -556,7 +665,7 @@ export class AssetsComponent implements OnInit {
         this.analysisTimePeriod.set(p);
     }
 
-    setMainAssetTab(tab: 'stocks' | 'mutual_funds' | 'bonds') {
+    setMainAssetTab(tab: 'all' | 'stocks' | 'mutual_funds' | 'bonds' | 'bank_cash') {
         this.mainAssetTab.set(tab);
         FloatingMenuTriggerDirective.closeAll();
     }
@@ -599,11 +708,8 @@ export class AssetsComponent implements OnInit {
 
     ngOnInit() {
         const queryTab = this.route.snapshot.queryParams['tab'];
-        if (queryTab === 'bank_cash') {
-            this.mainAssetTab.set('bonds');
-            this.bondCategoryFilter.set('BANK_CASH');
-        } else if (queryTab && ['stocks', 'mutual_funds', 'bonds'].includes(queryTab)) {
-            this.mainAssetTab.set(queryTab as 'stocks' | 'mutual_funds' | 'bonds');
+        if (queryTab && ['all', 'stocks', 'mutual_funds', 'bonds', 'bank_cash'].includes(queryTab)) {
+            this.mainAssetTab.set(queryTab as 'all' | 'stocks' | 'mutual_funds' | 'bonds' | 'bank_cash');
         }
         // Lazily load ticker registry for ISIN fallback display & price lookups
         this.tickerRegistry.ensureLoaded().then(() => this.cdr.markForCheck()).catch(() => { });
@@ -1672,12 +1778,17 @@ export class AssetsComponent implements OnInit {
     }
 
     selectAll() {
+        const tab = this.mainAssetTab();
         const visibleList =
-            this.mainAssetTab() === 'stocks'
-                ? this.growwStocksAssets()
-                : this.mainAssetTab() === 'mutual_funds'
-                    ? this.growwMfAssets()
-                    : this.growwBondsAssets();
+            tab === 'all'
+                ? this.allVisibleAssets()
+                : tab === 'stocks'
+                    ? this.growwStocksAssets()
+                    : tab === 'mutual_funds'
+                        ? this.growwMfAssets()
+                        : tab === 'bank_cash'
+                            ? this.bankCashOnlyAssets()
+                            : this.growwBondsAssets();
         const visibleIds = visibleList.filter(a => a.id).map(a => a.id!);
         this.selectedIds.set(new Set(visibleIds));
     }
@@ -1778,11 +1889,11 @@ export class AssetsComponent implements OnInit {
             const tab = this.mainAssetTab();
             if (tab === 'mutual_funds') {
                 selectedType = AssetType.MutualFund;
+            } else if (tab === 'bank_cash') {
+                selectedType = AssetType.SavingsAccount;
             } else if (tab === 'bonds') {
                 const bCat = this.bondCategoryFilter();
-                selectedType = bCat === 'FD'
-                    ? AssetType.FixedDeposit
-                    : (bCat === 'BANK_CASH' ? AssetType.SavingsAccount : AssetType.Bond);
+                selectedType = bCat === 'FD' ? AssetType.FixedDeposit : AssetType.Bond;
             } else if (this.stockCategoryFilter() === 'US_STOCKS') {
                 selectedType = AssetType.USStock;
             } else if (this.stockCategoryFilter() === 'BONDS') {
