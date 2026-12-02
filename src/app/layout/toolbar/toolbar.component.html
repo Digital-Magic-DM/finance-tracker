@@ -12,13 +12,13 @@
         </div>
       </div>
       <div class="alert-bar-actions">
-        <button class="btn-bar btn-verify" (click)="verifyDevice(pendingSess.id)" title="Trust and verify this device">
+        <button type="button" class="btn-bar btn-verify" (click)="verifyDevice(pendingSess.id)" title="Trust and verify this device">
           <span class="material-icons" style="font-size: 14px;">check_circle</span> Verify
         </button>
-        <button class="btn-bar btn-report" (click)="reportDevice(pendingSess)" title="Mark as unknown & disconnect">
+        <button type="button" class="btn-bar btn-report" (click)="reportDevice(pendingSess)" title="Mark as unknown & disconnect">
           <span class="material-icons" style="font-size: 14px;">gpp_bad</span> Not Me
         </button>
-        <button class="btn-dismiss-alert" (click)="dismissBanner(pendingSess.id)" title="Dismiss banner">
+        <button type="button" class="btn-dismiss-alert" (click)="dismissBanner(pendingSess.id)" title="Dismiss banner">
           <span class="material-icons" style="font-size: 16px;">close</span>
         </button>
       </div>
@@ -27,7 +27,13 @@
 
   <div class="toolbar-left">
     <!-- Menu toggle (desktop collapse & mobile drawer) -->
-    <button class="menu-btn btn-icon" id="sidebar-toggle" (click)="sidebarToggle.emit()" aria-label="Toggle sidebar" title="Toggle sidebar">
+    <button
+      type="button"
+      class="menu-btn btn-icon"
+      id="sidebar-toggle"
+      (click)="sidebarToggle.emit()"
+      aria-label="Toggle sidebar"
+      title="Toggle sidebar">
       <span class="material-icons" style="font-size: 20px;">menu</span>
     </button>
 
@@ -39,24 +45,27 @@
   <div class="toolbar-actions">
     <!-- Install App / Update Pill -->
     @if (pwaService.updateAvailable()) {
-      <button class="install-pill-btn update-pill" (click)="pwaService.updateApp()" title="New version ready, click to reload">
+      <button type="button" class="install-pill-btn update-pill" (click)="pwaService.updateApp()" title="New version ready, click to reload">
         <span class="material-icons">update</span>
         <span class="btn-text">Update Ready</span>
       </button>
     } @else if (pwaService.canInstall()) {
-      <button class="install-pill-btn" (click)="pwaService.installApp()" title="Install FinTracker App">
+      <button type="button" class="install-pill-btn" (click)="pwaService.installApp()" title="Install FinTracker App">
         <span class="material-icons">install_mobile</span>
         <span class="btn-text">Install App</span>
       </button>
     }
 
-    <!-- Notification Bell & Security Dropdown -->
+    <!-- Notification Bell & Security Dropdown (Portaled & Clamped) -->
     <div class="notification-menu-container">
       <button
+        type="button"
         class="btn-icon notification-btn"
         id="notification-bell-btn"
-        (click)="toggleNotifications($event)"
-        [class.active]="showNotifications()"
+        [appFloatingMenu]="notificationsMenuTpl"
+        menuPlacement="bottom-end"
+        #notifMenu="appFloatingMenu"
+        [class.active]="notifMenu.isOpen()"
         [attr.aria-label]="deviceSessionService.unverifiedCount() > 0 ? deviceSessionService.unverifiedCount() + ' security notifications' : 'Notifications'"
         title="Security Notifications">
         <span class="material-icons" style="font-size: 20px;">notifications</span>
@@ -65,7 +74,7 @@
         }
       </button>
 
-      @if (showNotifications()) {
+      <ng-template #notificationsMenuTpl let-close="close">
         <div class="notification-dropdown">
           <div class="dropdown-header">
             <div class="header-title-row">
@@ -95,10 +104,10 @@
                     </div>
                   </div>
                   <div class="card-btn-row">
-                    <button class="btn-micro btn-verify" (click)="verifyDevice(sess.id)">
+                    <button type="button" class="btn-micro btn-verify" (click)="verifyDevice(sess.id)">
                       <span class="material-icons">check_circle</span> Verify
                     </button>
-                    <button class="btn-micro btn-report" (click)="reportDevice(sess)">
+                    <button type="button" class="btn-micro btn-report" (click)="reportDevice(sess); close()">
                       <span class="material-icons">gpp_bad</span> Not Me
                     </button>
                   </div>
@@ -116,17 +125,18 @@
           <div class="dropdown-divider"></div>
 
           <div class="dropdown-footer">
-            <a routerLink="/app/settings" [queryParams]="{ tab: 'devices' }" class="footer-link" (click)="showNotifications.set(false)">
+            <a routerLink="/app/settings" [queryParams]="{ tab: 'devices' }" class="footer-link" (click)="close()">
               <span class="material-icons" style="font-size: 15px;">devices</span>
               Manage Active Devices ({{ deviceSessionService.sessions().length }})
             </a>
           </div>
         </div>
-      }
+      </ng-template>
     </div>
 
     <!-- AI Chat Toggle -->
     <button
+      type="button"
       class="btn-icon ai-btn"
       aria-label="Open AI Assistant"
       (click)="aiService.toggleChat()"
@@ -137,6 +147,7 @@
 
     <!-- Theme toggle -->
     <button
+      type="button"
       class="btn-icon theme-btn"
       id="theme-toggle"
       (click)="themeService.toggle($event)"
@@ -149,10 +160,17 @@
       }
     </button>
 
-    <!-- User avatar & dropdown -->
+    <!-- User avatar & dropdown (Portaled & Clamped) -->
     @if (authService.isLoggedIn()) {
       <div class="user-menu-container">
-        <div class="user-info" (click)="showProfileDropdown.set(!showProfileDropdown())">
+        <button
+          type="button"
+          class="user-info"
+          [appFloatingMenu]="profileMenuTpl"
+          menuPlacement="bottom-end"
+          #profileMenu="appFloatingMenu"
+          [class.active]="profileMenu.isOpen()"
+          aria-label="User profile menu">
           @if (authService.firebaseUser()?.photoURL) {
             <img [src]="authService.firebaseUser()?.photoURL" [alt]="authService.firebaseUser()?.displayName || 'User'" class="avatar" referrerpolicy="no-referrer" />
           } @else {
@@ -161,10 +179,10 @@
             </div>
           }
           <span class="user-name">{{ authService.firebaseUser()?.displayName?.split(' ')?.at(0) || 'User' }}</span>
-          <span class="material-icons dropdown-arrow" [class.open]="showProfileDropdown()">expand_more</span>
-        </div>
+          <span class="material-icons dropdown-arrow" [class.open]="profileMenu.isOpen()">expand_more</span>
+        </button>
 
-        @if (showProfileDropdown()) {
+        <ng-template #profileMenuTpl let-close="close">
           <div class="profile-dropdown">
             <div class="dropdown-header">
               <span class="fw-bold">{{ authService.firebaseUser()?.displayName || 'User Profile' }}</span>
@@ -172,18 +190,18 @@
             </div>
             <div class="dropdown-divider"></div>
             @if (pwaService.canInstall()) {
-              <button class="dropdown-item" (click)="pwaService.installApp(); showProfileDropdown.set(false)">
+              <button type="button" class="dropdown-item" (click)="pwaService.installApp(); close()">
                 <span class="material-icons">install_mobile</span> Install App
               </button>
             }
-            <a routerLink="/app/settings" class="dropdown-item" (click)="showProfileDropdown.set(false)">
+            <a routerLink="/app/settings" class="dropdown-item" (click)="close()">
               <span class="material-icons">settings</span> Settings
             </a>
-            <button class="dropdown-item text-danger" (click)="signOut()">
+            <button type="button" class="dropdown-item text-danger" (click)="signOut(); close()">
               <span class="material-icons">logout</span> Sign Out
             </button>
           </div>
-        }
+        </ng-template>
       </div>
     }
   </div>

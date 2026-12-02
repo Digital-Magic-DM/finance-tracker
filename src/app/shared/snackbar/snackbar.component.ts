@@ -2,123 +2,166 @@ import { Component, inject, computed } from '@angular/core';
 import { SnackbarService } from '../../services/snackbar.service';
 
 @Component({
-    selector: 'app-snackbar',
-    standalone: true,
-    template: `
-        @if (state().visible) {
-            <div class="snackbar" [class]="state().type" [class.has-action]="state().action">
-                <div class="snackbar-content">
-                    <span class="material-icons snackbar-icon">{{ icon() }}</span>
-                    <span class="snackbar-msg">{{ state().message }}</span>
-                </div>
-                
-                <div class="snackbar-actions">
-                    @if (state().action; as action) {
-                        <button class="btn-snack-action" (click)="handleAction(action)">
-                            {{ action.label }}
-                        </button>
-                    }
-                    <button class="btn-snack-close" (click)="snackbar.dismiss()">
-                        <span class="material-icons">close</span>
-                    </button>
-                </div>
-            </div>
-        }
-    `,
-    styles: [`
-        .snackbar {
-            position: fixed;
-            bottom: 32px;
-            left: 50%;
-            transform: translateX(-50%);
-            z-index: 9999;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 16px;
-            padding: 12px 16px 12px 20px;
-            border-radius: 12px;
-            font-size: 14px;
-            font-weight: 600;
-            color: #fff;
-            box-shadow: 0 12px 40px rgba(0,0,0,0.3);
-            animation: snackSlideUp 0.35s cubic-bezier(.175, .885, .32, 1.275);
-            max-width: 90vw;
-            min-width: 320px;
-            border: 1px solid rgba(255,255,255,0.1);
-            backdrop-filter: blur(8px);
-        }
+  selector: 'app-snackbar',
+  standalone: true,
+  template: `
+    @if (state().visible) {
+      <div class="snackbar" [class]="state().type" [class.has-action]="state().action">
+        <div class="snackbar-content">
+          <span class="material-icons snackbar-icon">{{ icon() }}</span>
+          <span class="snackbar-msg">{{ state().message }}</span>
+        </div>
 
-        .snackbar-content {
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
+        <div class="snackbar-actions">
+          @if (state().action; as action) {
+            <button type="button" class="btn-snack-action" (click)="handleAction(action)">
+              {{ action.label }}
+            </button>
+          }
+          <button type="button" class="btn-snack-close" (click)="snackbar.dismiss()" aria-label="Dismiss notification">
+            <span class="material-icons">close</span>
+          </button>
+        </div>
+      </div>
+    }
+  `,
+  styles: [`
+    .snackbar {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: var(--z-toast, 20000);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 11px 14px 11px 16px;
+      border-radius: 12px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #ffffff;
+      box-shadow: var(--shadow-lg);
+      animation: snackSlideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+      max-width: min(520px, calc(100vw - 24px));
+      min-width: min(300px, calc(100vw - 24px));
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
 
-        .snackbar.success { background: rgba(0, 184, 148, 0.95); }
-        .snackbar.error   { background: rgba(255, 118, 117, 0.95); }
-        .snackbar.info    { background: rgba(108, 99, 255, 0.95); }
+    @media (max-width: 768px) {
+      .snackbar {
+        bottom: calc(76px + env(safe-area-inset-bottom));
+        max-width: calc(100vw - 24px);
+        min-width: min(280px, calc(100vw - 24px));
+      }
+    }
 
-        .snackbar-icon { font-size: 20px; }
-        .snackbar-msg { flex: 1; }
+    .snackbar-content {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+      flex: 1;
+    }
 
-        .snackbar-actions {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-        }
+    .snackbar.success {
+      background: rgba(0, 168, 126, 0.96);
+    }
 
-        .btn-snack-action {
-            background: #fff;
-            color: #000;
-            border: none;
-            padding: 6px 14px;
-            border-radius: 8px;
-            font-size: 12px;
-            font-weight: 800;
-            text-transform: uppercase;
-            cursor: pointer;
-            transition: transform 0.2s;
-            white-space: nowrap;
+    .snackbar.error {
+      background: rgba(220, 56, 46, 0.96);
+    }
 
-            &:hover { transform: scale(1.05); }
-            &:active { transform: scale(0.95); }
-        }
+    .snackbar.info {
+      background: rgba(15, 23, 42, 0.94);
+    }
 
-        .btn-snack-close {
-            background: none;
-            border: none;
-            color: #fff;
-            padding: 4px;
-            display: flex;
-            align-items: center;
-            opacity: 0.6;
-            cursor: pointer;
-            transition: opacity 0.2s;
+    .snackbar-icon {
+      font-size: 20px;
+      flex-shrink: 0;
+    }
 
-            &:hover { opacity: 1; }
-            .material-icons { font-size: 18px; }
-        }
+    .snackbar-msg {
+      flex: 1;
+      line-height: 1.35;
+    }
 
-        @keyframes snackSlideUp {
-            from { opacity: 0; transform: translateX(-50%) translateY(32px); }
-            to   { opacity: 1; transform: translateX(-50%) translateY(0); }
-        }
-    `],
+    .snackbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    .btn-snack-action {
+      background: #ffffff;
+      color: #0f172a;
+      border: none;
+      padding: 5px 12px;
+      border-radius: 8px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+      white-space: nowrap;
+
+      &:hover {
+        opacity: 0.92;
+      }
+
+      &:active {
+        transform: scale(0.97);
+      }
+    }
+
+    .btn-snack-close {
+      background: none;
+      border: none;
+      color: #ffffff;
+      padding: 4px;
+      display: flex;
+      align-items: center;
+      opacity: 0.72;
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+
+      &:hover {
+        opacity: 1;
+      }
+
+      .material-icons {
+        font-size: 18px;
+      }
+    }
+
+    @keyframes snackSlideUp {
+      from {
+        opacity: 0;
+        transform: translateX(-50%) translateY(24px);
+      }
+
+      to {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0);
+      }
+    }
+  `],
 })
 export class SnackbarComponent {
-    snackbar = inject(SnackbarService);
-    state = this.snackbar.state;
+  snackbar = inject(SnackbarService);
+  state = this.snackbar.state;
 
-    icon = computed(() => {
-        const t = this.state().type;
-        if (t === 'success') return 'check_circle';
-        if (t === 'error') return 'error_outline';
-        return 'info';
-    });
+  icon = computed(() => {
+    const t = this.state().type;
+    if (t === 'success') return 'check_circle';
+    if (t === 'error') return 'error_outline';
+    return 'info';
+  });
 
-    handleAction(action: { label: string; callback: () => void }) {
-        action.callback();
-        this.snackbar.dismiss();
-    }
+  handleAction(action: { label: string; callback: () => void }) {
+    action.callback();
+    this.snackbar.dismiss();
+  }
 }

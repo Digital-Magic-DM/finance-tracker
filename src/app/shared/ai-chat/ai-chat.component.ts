@@ -24,10 +24,10 @@ interface ChatMessage {
       <div class="ai-panel">
         <div class="ai-header">
           <div class="brand" style="display:flex; align-items:center; gap:8px;">
-            <span class="material-icons" style="color:var(--text-primary)">auto_awesome</span>
-            <h3 style="margin:0; text-transform:uppercase; font-weight:900;">FinTracker AI</h3>
+            <span class="material-icons" style="color:var(--accent-emerald-text)">auto_awesome</span>
+            <h3 style="margin:0; font-weight:800; letter-spacing:-0.01em;">FinTracker AI</h3>
           </div>
-          <button class="btn-icon" (click)="aiService.closeChat()">
+          <button type="button" class="btn-icon" (click)="aiService.closeChat()" aria-label="Close AI Assistant">
             <span class="material-icons">close</span>
           </button>
         </div>
@@ -70,16 +70,16 @@ interface ChatMessage {
           }
         </div>
 
-        <div style="padding: 20px; border-top: 2px solid var(--border-color); background: var(--bg-primary);">
-          <div class="ai-footer" style="display: flex; gap: 12px; margin-bottom: 8px;">
+        <div class="ai-footer-wrap">
+          <div class="ai-footer" style="display: flex; gap: 10px; margin-bottom: 8px;">
             <input type="text" [(ngModel)]="currentPrompt" (keyup.enter)="sendMessage()"
                    placeholder="Ask about your portfolio..." 
                    [disabled]="!aiService.hasApiKey() || isTyping()">
-            <button class="action-btn" (click)="sendMessage()" [disabled]="!aiService.hasApiKey() || isTyping() || !currentPrompt.trim()">
+            <button type="button" class="action-btn" (click)="sendMessage()" [disabled]="!aiService.hasApiKey() || isTyping() || !currentPrompt.trim()">
               <span class="material-icons">send</span>
             </button>
           </div>
-          <div style="font-size: 11px; color: var(--text-muted); text-align: right; font-family: monospace; letter-spacing: 0.5px;">
+          <div style="font-size: 11px; color: var(--text-muted); text-align: right; font-family: monospace; letter-spacing: 0.4px;">
             PAYLOAD: {{ payloadSizeKb() }} KB / 1000.00 KB MAX
           </div>
         </div>
@@ -90,9 +90,10 @@ interface ChatMessage {
     .ai-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(0,0,0,0.5);
-      z-index: 1000;
-      backdrop-filter: blur(2px);
+      background: rgba(15, 23, 42, 0.52);
+      z-index: calc(var(--z-modal, 10000) + 100);
+      backdrop-filter: blur(3px);
+      -webkit-backdrop-filter: blur(3px);
     }
     
     .ai-panel {
@@ -100,32 +101,46 @@ interface ChatMessage {
       top: 0;
       right: 0;
       width: 400px;
-      max-width: 90vw;
+      max-width: 100vw;
       height: 100vh;
+      height: 100dvh;
       background: var(--bg-card);
-      border-left: 2px solid var(--border-color);
-      z-index: 1001;
+      border-left: 1px solid var(--border-color);
+      z-index: calc(var(--z-modal, 10000) + 101);
       display: flex;
       flex-direction: column;
-      box-shadow: -10px 0 30px rgba(0,0,0,0.2);
+      box-shadow: var(--shadow-lg);
+    }
+
+    @media (max-width: 640px) {
+      .ai-panel {
+        width: 100vw;
+        border-left: none;
+      }
     }
 
     .ai-header {
-      padding: 20px;
-      border-bottom: 2px solid var(--border-color);
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border-color);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      background: var(--bg-primary);
+      background: var(--bg-sidebar);
     }
 
     .ai-content {
       flex: 1;
       overflow-y: auto;
-      padding: 20px;
+      padding: 18px 20px;
       display: flex;
       flex-direction: column;
-      gap: 16px;
+      gap: 14px;
+    }
+
+    .ai-footer-wrap {
+      padding: 14px 18px calc(14px + env(safe-area-inset-bottom));
+      border-top: 1px solid var(--border-color);
+      background: var(--bg-sidebar);
     }
 
     .message {
@@ -138,13 +153,13 @@ interface ChatMessage {
     }
     .message.user .msg-bubble {
       background: var(--text-primary);
-      color: var(--bg-primary);
+      color: var(--bg-card);
       border: none;
     }
 
     .message.ai .msg-bubble {
-      background: var(--bg-card-hover);
-      border: 1px solid var(--border-light);
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-color);
     }
 
     .message.system {
@@ -160,48 +175,55 @@ interface ChatMessage {
 
     .msg-bubble {
       max-width: 85%;
-      padding: 12px 16px;
-      border-radius: 0; /* Brutalist sharp corners */
-      font-size: 14px;
+      padding: 12px 15px;
+      border-radius: 12px;
+      font-size: 13.5px;
       line-height: 1.5;
       font-weight: 500;
     }
 
-    .msg-bubble h2 { margin: 16px 0 8px 0; font-weight: 900; text-transform: uppercase; font-size: 1.3em; }
-    .msg-bubble h3 { margin: 14px 0 8px 0; font-weight: 800; text-transform: uppercase; font-size: 1.2em; }
-    .msg-bubble h4 { margin: 12px 0 8px 0; font-weight: 800; text-transform: uppercase; font-size: 1.1em; }
+    .msg-bubble h2 { margin: 14px 0 6px 0; font-weight: 800; font-size: 1.2em; }
+    .msg-bubble h3 { margin: 12px 0 6px 0; font-weight: 700; font-size: 1.12em; }
+    .msg-bubble h4 { margin: 10px 0 6px 0; font-weight: 700; font-size: 1.05em; }
     .msg-bubble p { margin-bottom: 8px; }
     .msg-bubble p:last-child { margin-bottom: 0; }
-    .msg-bubble strong { font-weight: 800; }
+    .msg-bubble strong { font-weight: 700; }
     .msg-bubble ul { padding-left: 20px; margin-top: 8px; }
     
     .ai-footer input {
       flex: 1;
-      padding: 12px 16px;
-      background: transparent;
-      border: 2px solid var(--border-color);
+      padding: 10px 14px;
+      background: var(--bg-input);
+      border: 1px solid var(--border-color);
       color: var(--text-primary);
       font-family: inherit;
-      font-size: 14px;
+      font-size: 13.5px;
       outline: none;
-      border-radius: 0;
+      border-radius: 10px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
     }
     .ai-footer input:focus {
-      border-color: var(--text-primary);
+      border-color: var(--accent-primary);
+      box-shadow: var(--shadow-glow);
     }
     
     .action-btn {
-      background: var(--text-primary);
-      color: var(--bg-primary);
+      background: var(--accent-emerald);
+      color: #042f24;
       border: none;
-      padding: 0 16px;
+      border-radius: 10px;
+      padding: 0 15px;
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    .action-btn:hover:not(:disabled) {
+      opacity: 0.92;
     }
     .action-btn:disabled {
-      opacity: 0.5;
+      opacity: 0.45;
       cursor: not-allowed;
     }
 

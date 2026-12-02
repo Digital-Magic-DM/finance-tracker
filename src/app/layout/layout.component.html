@@ -14,9 +14,10 @@
       <app-sidebar [collapsed]="sidebarCollapsed()" (closeSidebar)="closeSidebar()" />
 
       <!-- Single Center Collapse Button Between Sidebar and Main Content -->
-      <button 
-        class="sidebar-edge-toggle desktop-only" 
-        (click)="toggleSidebarCollapse()" 
+      <button
+        type="button"
+        class="sidebar-edge-toggle desktop-only"
+        (click)="toggleSidebarCollapse()"
         [title]="sidebarCollapsed() ? 'Expand sidebar' : 'Collapse sidebar'"
         [attr.aria-label]="sidebarCollapsed() ? 'Expand sidebar' : 'Collapse sidebar'">
         <span class="material-icons toggle-icon">{{ sidebarCollapsed() ? 'chevron_right' : 'chevron_left' }}</span>
@@ -30,6 +31,34 @@
         <router-outlet />
       </main>
     </div>
+
+    <!-- Mobile Fixed Bottom Tab Bar (<= 768px) -->
+    <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
+      @for (tab of mobileNavTabs; track tab.route) {
+        <a
+          class="bottom-nav-item"
+          [routerLink]="tab.route"
+          routerLinkActive="active"
+          (click)="closeSidebar()">
+          <span class="bottom-nav-icon-wrap">
+            <span class="material-icons bottom-nav-icon">{{ tab.icon }}</span>
+          </span>
+          <span class="bottom-nav-label">{{ tab.label }}</span>
+        </a>
+      }
+      <button
+        type="button"
+        class="bottom-nav-item"
+        [class.active]="sidebarOpen() || isMoreRouteActive()"
+        (click)="toggleSidebar()"
+        aria-label="More navigation options"
+        [attr.aria-expanded]="sidebarOpen()">
+        <span class="bottom-nav-icon-wrap">
+          <span class="material-icons bottom-nav-icon">{{ sidebarOpen() ? 'close' : 'apps' }}</span>
+        </span>
+        <span class="bottom-nav-label">More</span>
+      </button>
+    </nav>
 
     <!-- AI Assistant Overlay -->
     <app-ai-chat></app-ai-chat>
