@@ -6,13 +6,36 @@ import { SnackbarService } from '../../services/snackbar.service';
 import { Transaction, TransactionType, TRANSACTION_CATEGORIES } from '../../models/finance.models';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ImportTransactionsComponent } from './import-transactions/import-transactions.component';
-import { CustomSelectDirective } from '../../shared/directives/custom-select.directive';
-import { EmptyStateComponent } from '../../shared/empty-state/empty-state.component';
+import {
+    CustomSelectDirective,
+    EmptyStateComponent,
+    PageControlBarComponent,
+    HeroSummaryCardComponent,
+    HeroMetricItem,
+    FloatingMenuTriggerDirective,
+} from '../../shared/ui';
+
+export interface MonthFilterOption {
+    key: string;
+    label: string;
+    count: number;
+}
 
 @Component({
     selector: 'app-transactions',
     standalone: true,
-    imports: [CommonModule, FormsModule, DatePipe, CurrencyPipe, ImportTransactionsComponent, CustomSelectDirective, EmptyStateComponent],
+    imports: [
+        CommonModule,
+        FormsModule,
+        DatePipe,
+        CurrencyPipe,
+        ImportTransactionsComponent,
+        CustomSelectDirective,
+        EmptyStateComponent,
+        PageControlBarComponent,
+        HeroSummaryCardComponent,
+        FloatingMenuTriggerDirective,
+    ],
     templateUrl: './transactions.component.html',
     styleUrl: './transactions.component.scss',
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -26,10 +49,18 @@ export class TransactionsComponent {
     showImport = signal(false);
     editingId = signal<string | null>(null);
     saving = signal(false);
+
+    // Filter state
     filterType = signal<string>('All');
+    filterCategory = signal<string>('All');
+    filterMonth = signal<string>('all'); // 'all' | 'this_month' | 'last_month' | 'YYYY-MM' | 'custom'
     searchQuery = signal('');
     fromDate = signal<string>('');
     toDate = signal<string>('');
+    showCustomDates = signal(false);
+
+    // Privacy mask state
+    hideAmounts = signal<boolean>(this.readHideAmountsPref());
 
     // Multi-select state
     selectMode = signal(false);
@@ -47,6 +78,48 @@ export class TransactionsComponent {
     categories = TRANSACTION_CATEGORIES;
     banks = ['HDFC', 'SBI', 'ICICI', 'Axis', 'Kotak', 'CBP', 'Cash', 'Other'];
 
+    availableCategories = computed(() => {
+        const dynamicCats = new Set<string>(this.categories);
+        for (const t of this.all()) {
+            if (t.category) dynamicCats.add(t.category);
+        }
+        return ['All', ...Array.from(dynamicCats)];
+    });
+
+    availableMonths = computed<MonthFilterOption[]>(() => {
+        const counts = new Map<string, number>();
+        for (const t of this.all()) {
+            const d = this.formatDate(t.date);
+            if (isNaN(d.getTime())) continue;
+            const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+            counts.set(key, (counts.get(key) || 0) + 1);
+        }
+
+        return Array.from(counts.entries())
+            .sort((a, b) => b[0].localeCompare(a[0]))
+            .map(([key, count]) => {
+                const [yearStr, monthStr] = key.split('-');
+                const dt = new Date(Number(yearStr), Number(monthStr) - 1, 1);
+                return {
+                    key,
+                    label: dt.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }),
+                    count,
+                };
+            });
+    });
+
+    isCustomMonthKey = computed(() => /^\d{4}-\d{2}$/.test(this.filterMonth()));
+
+    selectedMonthLabel = computed(() => {
+        const current = this.filterMonth();
+        if (current === 'all') return 'Pick Month';
+        if (current === 'this_month') return 'This Month';
+        if (current === 'last_month') return 'Last Month';
+        if (current === 'custom') return 'Custom Dates';
+        const match = this.availableMonths().find((m) => m.key === current);
+        return match ? match.label : current;
+    });
+
     form = signal<Omit<Transaction, 'id'>>({
         type: TransactionType.Expense,
         amount: 0,
@@ -59,6 +132,28 @@ export class TransactionsComponent {
 
     sortField = signal<'date' | 'description' | 'category' | 'type' | 'amount'>('date');
     sortDirection = signal<'asc' | 'desc'>('desc');
+
+    private readHideAmountsPref(): boolean {
+        try {
+            return typeof localStorage !== 'undefined' && localStorage.getItem('hideTxAmounts') === 'true';
+        } catch {
+            return false;
+        }
+    }
+
+    toggleHideAmounts(): void {
+        this.hideAmounts.update((prev) => {
+            const next = !prev;
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    localStorage.setItem('hideTxAmounts', String(next));
+                }
+            } catch {
+                // ignore storage errors
+            }
+            return next;
+        });
+    }
 
     toggleSort(field: 'date' | 'description' | 'category' | 'type' | 'amount') {
         if (this.sortField() === field) {
@@ -76,25 +171,126 @@ export class TransactionsComponent {
 
     hasDateFilter = computed(() => !!(this.fromDate() || this.toDate()));
 
+    hasAnyFilter = computed(() =>
+        this.filterType() !== 'All' ||
+        this.filterCategory() !== 'All' ||
+        this.filterMonth() !== 'all' ||
+        this.hasDateFilter() ||
+        this.searchQuery().trim().length > 0
+    );
+
+    setMonthFilter(monthKey: string): void {
+        this.filterMonth.set(monthKey);
+        if (monthKey !== 'custom') {
+            this.fromDate.set('');
+            this.toDate.set('');
+        }
+    }
+
+    toggleCustomDates(): void {
+        const next = !this.showCustomDates();
+        this.showCustomDates.set(next);
+        if (!next && this.hasDateFilter()) {
+            this.fromDate.set('');
+            this.toDate.set('');
+            if (this.filterMonth() === 'custom') {
+                this.filterMonth.set('all');
+            }
+        }
+    }
+
+    onFromDateChange(value: string): void {
+        this.fromDate.set(value);
+        if (value || this.toDate()) {
+            this.filterMonth.set('custom');
+        } else if (this.filterMonth() === 'custom') {
+            this.filterMonth.set('all');
+        }
+    }
+
+    onToDateChange(value: string): void {
+        this.toDate.set(value);
+        if (value || this.fromDate()) {
+            this.filterMonth.set('custom');
+        } else if (this.filterMonth() === 'custom') {
+            this.filterMonth.set('all');
+        }
+    }
+
+    clearAllFilters(): void {
+        this.filterType.set('All');
+        this.filterCategory.set('All');
+        this.filterMonth.set('all');
+        this.fromDate.set('');
+        this.toDate.set('');
+        this.searchQuery.set('');
+        this.showCustomDates.set(false);
+    }
+
+    private parseDateInput(dateStr: string, endOfDay: boolean): number {
+        const parts = dateStr.split('-').map(Number);
+        if (parts.length === 3 && parts.every((n) => !isNaN(n))) {
+            const [y, m, d] = parts;
+            return endOfDay
+                ? new Date(y, m - 1, d, 23, 59, 59, 999).getTime()
+                : new Date(y, m - 1, d, 0, 0, 0, 0).getTime();
+        }
+        const parsed = new Date(dateStr);
+        return endOfDay ? parsed.setHours(23, 59, 59, 999) : parsed.setHours(0, 0, 0, 0);
+    }
+
     filtered = computed(() => {
-        let list = this.all();
+        let list = [...this.all()];
+
         if (this.filterType() !== 'All') {
             list = list.filter((t) => t.type === this.filterType());
         }
-        const q = this.searchQuery().toLowerCase();
+
+        if (this.filterCategory() !== 'All') {
+            list = list.filter((t) => (t.category || 'Other') === this.filterCategory());
+        }
+
+        const monthFilter = this.filterMonth();
+        if (monthFilter === 'this_month' || monthFilter === 'last_month') {
+            const now = new Date();
+            const target = monthFilter === 'this_month'
+                ? new Date(now.getFullYear(), now.getMonth(), 1)
+                : new Date(now.getFullYear(), now.getMonth() - 1, 1);
+            const tYear = target.getFullYear();
+            const tMonth = target.getMonth();
+            list = list.filter((t) => {
+                const d = this.formatDate(t.date);
+                return !isNaN(d.getTime()) && d.getFullYear() === tYear && d.getMonth() === tMonth;
+            });
+        } else if (/^\d{4}-\d{2}$/.test(monthFilter)) {
+            const [yStr, mStr] = monthFilter.split('-');
+            const targetYear = Number(yStr);
+            const targetMonth = Number(mStr) - 1;
+            list = list.filter((t) => {
+                const d = this.formatDate(t.date);
+                return !isNaN(d.getTime()) && d.getFullYear() === targetYear && d.getMonth() === targetMonth;
+            });
+        }
+
+        const q = this.searchQuery().trim().toLowerCase();
         if (q) {
             list = list.filter(
-                (t) => t.description.toLowerCase().includes(q) || t.category.toLowerCase().includes(q)
+                (t) =>
+                    (t.description || '').toLowerCase().includes(q) ||
+                    (t.category || '').toLowerCase().includes(q) ||
+                    (t.bank || '').toLowerCase().includes(q) ||
+                    (t.notes || '').toLowerCase().includes(q)
             );
         }
+
         const from = this.fromDate();
         const to = this.toDate();
         if (from) {
-            const fromMs = new Date(from).setHours(0, 0, 0, 0);
+            const fromMs = this.parseDateInput(from, false);
             list = list.filter((t) => this.formatDate(t.date).getTime() >= fromMs);
         }
         if (to) {
-            const toMs = new Date(to).setHours(23, 59, 59, 999);
+            const toMs = this.parseDateInput(to, true);
             list = list.filter((t) => this.formatDate(t.date).getTime() <= toMs);
         }
 
@@ -135,6 +331,18 @@ export class TransactionsComponent {
             .reduce((s, t) => s + t.amount, 0)
     );
 
+    filteredIncome = computed(() =>
+        this.filtered().filter((t) => t.type === TransactionType.Income || t.type === TransactionType.Sell)
+            .reduce((s, t) => s + (Number(t.amount) || 0), 0)
+    );
+
+    filteredExpense = computed(() =>
+        this.filtered().filter((t) => t.type === TransactionType.Expense || t.type === TransactionType.Buy)
+            .reduce((s, t) => s + (Number(t.amount) || 0), 0)
+    );
+
+    filteredNet = computed(() => this.filteredIncome() - this.filteredExpense());
+
     monthlyIncome = computed(() => {
         const now = new Date();
         const year = now.getFullYear();
@@ -158,6 +366,64 @@ export class TransactionsComponent {
     });
 
     monthlySpent = computed(() => this.monthlyExpense());
+
+    private formatInr(val: number): string {
+        return Math.abs(val).toLocaleString('en-IN', {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: 0,
+        });
+    }
+
+    private formatSignedInr(val: number): string {
+        const sign = val > 0 ? '+' : val < 0 ? '-' : '';
+        return `${sign}₹${this.formatInr(val)}`;
+    }
+
+    heroMainAmount = computed(() => this.formatSignedInr(this.filteredNet()));
+
+    heroSubLabel = computed(() => {
+        if (this.hasAnyFilter()) {
+            return `Showing ${this.filtered().length} of ${this.all().length} transactions`;
+        }
+        return `Across ${this.all().length} recorded transactions`;
+    });
+
+    heroMetrics = computed<HeroMetricItem[]>(() => {
+        const inc = this.filteredIncome();
+        const exp = this.filteredExpense();
+        const net = this.filteredNet();
+        const mSpent = this.monthlySpent();
+        const mIncome = this.monthlyIncome();
+        const masked = this.hideAmounts();
+        const savingsRate = inc > 0 ? Math.round((net / inc) * 100) : 0;
+
+        return [
+            {
+                label: 'Income',
+                value: `+₹${this.formatInr(inc)}`,
+                subValue: masked ? 'This mo: ₹••••' : `This mo: ₹${this.formatInr(mIncome)}`,
+                tone: 'positive',
+            },
+            {
+                label: 'Expense',
+                value: `-₹${this.formatInr(exp)}`,
+                subValue: masked ? 'This mo: ₹••••' : `This mo: ₹${this.formatInr(mSpent)}`,
+                tone: 'negative',
+            },
+            {
+                label: 'Net Cashflow',
+                value: this.formatSignedInr(net),
+                subValue: inc > 0 ? `${savingsRate}% net margin` : `${this.filtered().length} entries`,
+                tone: net >= 0 ? 'positive' : 'negative',
+            },
+            {
+                label: 'Monthly Spent',
+                value: `₹${this.formatInr(mSpent)}`,
+                subValue: 'Current calendar month',
+                tone: 'default',
+            },
+        ];
+    });
 
     openAdd() {
         this.editingId.set(null);

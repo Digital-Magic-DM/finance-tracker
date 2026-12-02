@@ -1,210 +1,439 @@
 <div class="transactions-page">
-  <div class="page-header transactions-toolbar-row">
-    <div class="search-box-wrap">
-      <span class="material-icons search-icon">search</span>
-      <input 
-        type="text" 
-        class="search-input" 
-        placeholder="Search transactions (e.g. Salary, Rent, Grocery)..." 
-        [value]="searchQuery()" 
-        (input)="searchQuery.set($any($event.target).value)" 
-      />
-      @if (searchQuery()) {
-        <button class="clear-search-btn" (click)="searchQuery.set('')" title="Clear">
-          <span class="material-icons">close</span>
-        </button>
-      }
-    </div>
-
-    <div class="toolbar-actions">
+  <!-- Unified Page Control Bar (Single Search + Actions) -->
+  <app-page-control-bar
+    title="Transactions"
+    [badge]="filtered().length"
+    [showSearch]="true"
+    searchPlaceholder="Search transactions (e.g. Salary, Rent, Grocery)..."
+    [searchQuery]="searchQuery()"
+    (searchQueryChange)="searchQuery.set($event)"
+    (searchCleared)="searchQuery.set('')"
+    [compact]="true">
+    <div bar-actions class="toolbar-actions">
       @if (selectMode()) {
         <span class="select-count">{{ selectedCount() }} selected</span>
-        <button class="btn btn-ghost btn-sm" (click)="selectAll()">Select All ({{ filtered().length }})</button>
-        <button class="btn btn-ghost btn-sm" (click)="deselectAll()" [disabled]="selectedCount() === 0">Deselect</button>
-        <button class="btn btn-danger btn-sm" [disabled]="selectedCount() === 0 || deleting()" (click)="deleteSelected()">
+        <button type="button" class="btn btn-ghost btn-sm" (click)="selectAll()">Select All ({{ filtered().length }})</button>
+        <button type="button" class="btn btn-ghost btn-sm" (click)="deselectAll()" [disabled]="selectedCount() === 0">Deselect</button>
+        <button type="button" class="btn btn-danger btn-sm" [disabled]="selectedCount() === 0 || deleting()" (click)="deleteSelected()">
           <span class="material-icons sm-icon">delete</span>
-          {{ deleting() ? 'Deleting...' : 'Delete (' + selectedCount() + ')' }}
+          <span>{{ deleting() ? 'Deleting...' : 'Delete (' + selectedCount() + ')' }}</span>
         </button>
-        <button class="btn btn-ghost btn-sm" (click)="toggleSelectMode()">Cancel</button>
+        <button type="button" class="btn btn-ghost btn-sm" (click)="toggleSelectMode()">Cancel</button>
       } @else {
-        <button class="btn btn-ghost btn-sm action-tool-btn" (click)="toggleSelectMode()" title="Select transactions (multi-select to delete)">
+        <button type="button" class="action-tool-btn" (click)="toggleSelectMode()" title="Select transactions (multi-select to delete)">
           <span class="material-icons sm-icon">checklist</span>
           <span class="btn-text">Select</span>
         </button>
-        <button class="btn btn-primary btn-sm add-main-btn" id="add-tx-btn" (click)="openAdd()" title="Add Transaction (+)">
+        <button type="button" class="add-main-btn" id="add-tx-btn" (click)="openAdd()" title="Add Transaction (+)">
           <span class="plus-icon">+</span>
           <span class="btn-text">Add Transaction</span>
         </button>
-        <button class="btn btn-ghost btn-sm action-tool-btn" (click)="showImport.set(true)" title="Import from CSV / Excel">
+        <button type="button" class="action-tool-btn" (click)="showImport.set(true)" title="Import from CSV / Excel">
           <span class="material-icons sm-icon">post_add</span>
           <span class="btn-text">Import</span>
         </button>
-        <button class="btn btn-ghost btn-sm action-tool-btn" (click)="exportCSV()" title="Export transactions to CSV">
+        <button type="button" class="action-tool-btn" (click)="exportCSV()" [disabled]="filtered().length === 0" title="Export transactions to CSV">
           <span class="material-icons sm-icon">arrow_upward</span>
           <span class="btn-text">Export</span>
         </button>
       }
     </div>
-  </div>
+  </app-page-control-bar>
 
-  <!-- Summary -->
-  <div class="tx-summary">
-    <div class="card summary-item">
-      <div class="s-label">Monthly Spent</div>
-      <div class="s-value negative">{{ monthlySpent() | currency:'INR':'symbol':'1.0-0' }}</div>
-    </div>
-    <div class="card summary-item">
-      <div class="s-label">Total Income</div>
-      <div class="s-value positive">{{ totalIncome() | currency:'INR':'symbol':'1.0-0' }}</div>
-    </div>
-    <div class="card summary-item">
-      <div class="s-label">Total Expense</div>
-      <div class="s-value negative">{{ totalExpense() | currency:'INR':'symbol':'1.0-0' }}</div>
-    </div>
-  </div>
+  <!-- Hero Cashflow Summary Card (Maskable Income / Expense / Net / Monthly Spent) -->
+  <app-hero-summary-card
+    [label]="hasAnyFilter() ? 'Filtered Net Cashflow' : 'Net Cashflow'"
+    [count]="filtered().length + ' entries'"
+    [mainAmount]="heroMainAmount()"
+    [mainTone]="filteredNet() >= 0 ? 'positive' : 'negative'"
+    [subLabel]="heroSubLabel()"
+    [metrics]="heroMetrics()"
+    [columns]="4"
+    [hideAmounts]="hideAmounts()"
+    (hideAmountsToggle)="toggleHideAmounts()"
+  />
 
-  <!-- Filters -->
-  <div class="card filters-bar">
-    <div class="top-row">
-      <div class="filter-group">
-        @for (type of txTypes; track type) {
-          <button class="filter-btn" [class.active]="filterType() === type"
-            (click)="filterType.set(type)">{{ type }}</button>
+  <!-- Soft-Minimalist Filter Strip (Type, Month, Category Pills + Floating Pickers) -->
+  <div class="card filters-card">
+    <div class="filters-row">
+      <!-- Type Pills -->
+      <div class="filter-strip-block">
+        <span class="filter-label">Type</span>
+        <div class="unified-pill-group" role="group" aria-label="Filter by transaction type">
+          @for (type of txTypes; track type) {
+            <button
+              type="button"
+              class="unified-pill-btn"
+              [class.active]="filterType() === type"
+              (click)="filterType.set(type)">
+              {{ type }}
+            </button>
+          }
+        </div>
+      </div>
+
+      <!-- Month Pills + Floating Month Picker -->
+      <div class="filter-strip-block">
+        <span class="filter-label">Month</span>
+        <div class="unified-pill-group" role="group" aria-label="Filter by month">
+          <button
+            type="button"
+            class="unified-pill-btn"
+            [class.active]="filterMonth() === 'all'"
+            (click)="setMonthFilter('all')">
+            All
+          </button>
+          <button
+            type="button"
+            class="unified-pill-btn"
+            [class.active]="filterMonth() === 'this_month'"
+            (click)="setMonthFilter('this_month')">
+            This Month
+          </button>
+          <button
+            type="button"
+            class="unified-pill-btn"
+            [class.active]="filterMonth() === 'last_month'"
+            (click)="setMonthFilter('last_month')">
+            Last Month
+          </button>
+          <button
+            type="button"
+            class="unified-pill-btn"
+            [class.active]="isCustomMonthKey()"
+            [appFloatingMenu]="monthMenuTpl"
+            menuPlacement="bottom-start"
+            title="Pick a specific month">
+            <span class="material-icons sm-icon">calendar_month</span>
+            <span>{{ isCustomMonthKey() ? selectedMonthLabel() : 'Pick Month' }}</span>
+            <span class="material-icons sm-icon">expand_more</span>
+          </button>
+          <button
+            type="button"
+            class="unified-pill-btn"
+            [class.active]="showCustomDates() || hasDateFilter()"
+            (click)="toggleCustomDates()"
+            title="Filter by custom date range">
+            <span class="material-icons sm-icon">date_range</span>
+            <span>Range</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Category Filter Pills + Floating Category Menu -->
+    <div class="filters-row category-filter-row">
+      <div class="filter-strip-block full-width">
+        <span class="filter-label">Category</span>
+        <div class="category-controls-inline">
+          <div class="unified-pill-group category-pill-strip" role="group" aria-label="Filter by category">
+            @for (cat of availableCategories(); track cat) {
+              <button
+                type="button"
+                class="unified-pill-btn"
+                [class.active]="filterCategory() === cat"
+                (click)="filterCategory.set(cat)">
+                {{ cat }}
+              </button>
+            }
+          </div>
+
+          <button
+            type="button"
+            class="action-tool-btn category-menu-trigger"
+            [appFloatingMenu]="categoryMenuTpl"
+            menuPlacement="bottom-end"
+            title="Choose category from list">
+            <span class="material-icons sm-icon">label</span>
+            <span class="btn-text">{{ filterCategory() === 'All' ? 'All Categories' : filterCategory() }}</span>
+            <span class="material-icons sm-icon">expand_more</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Custom Date Range + Clear All -->
+    @if (showCustomDates() || hasDateFilter() || hasAnyFilter()) {
+      <div class="filters-meta-row">
+        @if (showCustomDates() || hasDateFilter()) {
+          <div class="date-filter-row">
+            <div class="date-filter-field">
+              <span class="material-icons date-icon">calendar_today</span>
+              <input
+                class="form-control date-input"
+                type="date"
+                id="filter-from-date"
+                aria-label="From date"
+                [value]="fromDate()"
+                (change)="onFromDateChange($any($event.target).value)" />
+            </div>
+            <span class="date-sep">→</span>
+            <div class="date-filter-field">
+              <span class="material-icons date-icon">event</span>
+              <input
+                class="form-control date-input"
+                type="date"
+                id="filter-to-date"
+                aria-label="To date"
+                [value]="toDate()"
+                (change)="onToDateChange($any($event.target).value)" />
+            </div>
+          </div>
+        }
+
+        @if (hasAnyFilter()) {
+          <button type="button" class="btn btn-ghost btn-sm clear-filters-btn" (click)="clearAllFilters()" title="Reset all filters">
+            <span class="material-icons sm-icon">filter_alt_off</span>
+            <span>Clear Filters</span>
+          </button>
         }
       </div>
-      <div class="search-box">
-        <span class="material-icons search-icon">search</span>
-        <input class="form-control search-input" type="text" placeholder="Search..."
-          [value]="searchQuery()" (input)="searchQuery.set($any($event.target).value)" />
-      </div>
+    }
+  </div>
+
+  <!-- Floating Month Menu Portal Template -->
+  <ng-template #monthMenuTpl let-close="close">
+    <div class="floating-menu-panel" role="menu">
+      <div class="floating-menu-header">Select Month</div>
+      <button
+        type="button"
+        class="floating-menu-item"
+        [class.is-active-item]="filterMonth() === 'all'"
+        data-floating-menu-close
+        (click)="setMonthFilter('all')">
+        <span class="material-icons">all_inclusive</span>
+        <span>All Months</span>
+      </button>
+      <button
+        type="button"
+        class="floating-menu-item"
+        [class.is-active-item]="filterMonth() === 'this_month'"
+        data-floating-menu-close
+        (click)="setMonthFilter('this_month')">
+        <span class="material-icons">today</span>
+        <span>This Month</span>
+      </button>
+      <button
+        type="button"
+        class="floating-menu-item"
+        [class.is-active-item]="filterMonth() === 'last_month'"
+        data-floating-menu-close
+        (click)="setMonthFilter('last_month')">
+        <span class="material-icons">history</span>
+        <span>Last Month</span>
+      </button>
+
+      @if (availableMonths().length > 0) {
+        <div class="floating-menu-divider"></div>
+        <div class="floating-menu-header">By Statement Month</div>
+        @for (m of availableMonths(); track m.key) {
+          <button
+            type="button"
+            class="floating-menu-item"
+            [class.is-active-item]="filterMonth() === m.key"
+            data-floating-menu-close
+            (click)="setMonthFilter(m.key)">
+            <span class="material-icons">calendar_month</span>
+            <span style="flex: 1;">{{ m.label }}</span>
+            <span class="floating-menu-count">{{ m.count }}</span>
+          </button>
+        }
+      }
     </div>
-    <div class="date-filter-row">
-      <div class="date-filter-field">
-        <span class="material-icons date-icon">calendar_today</span>
-        <input class="form-control date-input" type="date" id="filter-from-date"
-          [value]="fromDate()" (change)="fromDate.set($any($event.target).value)" />
-      </div>
-      <span class="date-sep">→</span>
-      <div class="date-filter-field">
-        <span class="material-icons date-icon">event</span>
-        <input class="form-control date-input" type="date" id="filter-to-date"
-          [value]="toDate()" (change)="toDate.set($any($event.target).value)" />
-      </div>
-      @if (hasDateFilter()) {
-        <button class="btn btn-ghost clear-date-btn" (click)="fromDate.set(''); toDate.set('')" title="Clear date filter">
-          <span class="material-icons" style="font-size:16px">close</span> Clear
+  </ng-template>
+
+  <!-- Floating Category Menu Portal Template -->
+  <ng-template #categoryMenuTpl let-close="close">
+    <div class="floating-menu-panel" role="menu">
+      <div class="floating-menu-header">Filter by Category</div>
+      @for (cat of availableCategories(); track cat) {
+        <button
+          type="button"
+          class="floating-menu-item"
+          [class.is-active-item]="filterCategory() === cat"
+          data-floating-menu-close
+          (click)="filterCategory.set(cat)">
+          <span class="material-icons">{{ filterCategory() === cat ? 'check' : 'label_outline' }}</span>
+          <span>{{ cat }}</span>
         </button>
       }
     </div>
-  </div>
+  </ng-template>
 
-  <!-- Transaction List -->
-  <div class="card tx-table-card">
-    @if (filtered().length > 0) {
-      <table class="data-table">
-        <thead>
-          <tr>
-            @if (selectMode()) {
-              <th class="col-check">
-                <input type="checkbox"
-                  [checked]="selectedIds().size > 0 && selectedIds().size === filtered().length"
-                  (change)="$any($event.target).checked ? selectAll() : deselectAll()" />
-              </th>
-            }
-            <th class="sortable-th" [class.is-sorted]="sortField() === 'description'" (click)="toggleSort('description')" title="Sort by Description">
-              <span class="th-content">
-                <span>Description</span>
-                <span class="material-icons sort-icon">{{ getSortIcon('description') }}</span>
-              </span>
-            </th>
-            <th class="sortable-th" [class.is-sorted]="sortField() === 'category'" (click)="toggleSort('category')" title="Sort by Category">
-              <span class="th-content">
-                <span>Category</span>
-                <span class="material-icons sort-icon">{{ getSortIcon('category') }}</span>
-              </span>
-            </th>
-            <th class="sortable-th" [class.is-sorted]="sortField() === 'type'" (click)="toggleSort('type')" title="Sort by Type">
-              <span class="th-content">
-                <span>Type</span>
-                <span class="material-icons sort-icon">{{ getSortIcon('type') }}</span>
-              </span>
-            </th>
-            <th class="sortable-th" [class.is-sorted]="sortField() === 'date'" (click)="toggleSort('date')" title="Sort by Date">
-              <span class="th-content">
-                <span>Date</span>
-                <span class="material-icons sort-icon">{{ getSortIcon('date') }}</span>
-              </span>
-            </th>
-            <th class="sortable-th text-right" [class.is-sorted]="sortField() === 'amount'" (click)="toggleSort('amount')" title="Sort by Amount" style="text-align:right">
-              <span class="th-content" style="justify-content:flex-end">
-                <span>Amount</span>
-                <span class="material-icons sort-icon">{{ getSortIcon('amount') }}</span>
-              </span>
-            </th>
-            <th style="width: 80px;"></th>
-          </tr>
-        </thead>
-        <tbody>
-          @for (tx of filtered(); track tx.id) {
-            <tr [class.selected]="isSelected(tx.id!)" (click)="selectMode() && toggleSelection(tx.id!)">
-              @if (selectMode()) {
-                <td class="col-check" (click)="$event.stopPropagation()">
-                  <input type="checkbox" [checked]="isSelected(tx.id!)" (change)="toggleSelection(tx.id!)" />
-                </td>
-              }
-              <td>
-                <div class="tx-row-desc">
-                  <span class="material-icons tx-type-icon" [class]="getTypeClass(tx.type)">{{ getTypeIcon(tx.type) }}</span>
-                  {{ tx.description }}
-                </div>
-              </td>
-              <td>
-                <div style="display:flex; gap: 4px; flex-wrap: wrap;">
-                  <span class="badge badge-primary">{{ tx.category }}</span>
-                  @if (tx.bank) {
-                    <span class="badge" style="background: var(--bg-card-hover); border: 1px solid var(--border-color); color: var(--text-secondary);">{{ tx.bank }}</span>
-                  }
-                </div>
-              </td>
-              <td>{{ tx.type }}</td>
-              <td>{{ formatDate(tx.date) | date:'MMM d, yyyy' }}</td>
-              <td style="text-align:right">
-                <span [class]="getTypeClass(tx.type)" style="font-weight:700">
-                  {{ tx.type === 'Income' || tx.type === 'Sell' ? '+' : '-' }}
-                  {{ tx.amount | currency:'INR':'symbol':'1.0-0' }}
-                </span>
-              </td>
-              <td>
-                <div style="display:flex; gap:6px; justify-content:flex-end">
-                  <button class="btn-icon" (click)="openEdit(tx)" title="Edit Transaction">
-                    <span class="material-icons sm-icon">edit</span>
-                  </button>
-                  <button class="btn-icon btn-delete" (click)="delete(tx.id!)" title="Delete Transaction">
-                    <span class="material-icons sm-icon">delete</span>
-                  </button>
-                </div>
-              </td>
-            </tr>
+  <!-- Transactions Content -->
+  @if (filtered().length > 0) {
+    <!-- Desktop Unified Grid Table (>768px) -->
+    <div class="unified-grid-table tx-grid-table desktop-only">
+      <div class="unified-grid-header tx-grid-header" [class.has-select]="selectMode()">
+        @if (selectMode()) {
+          <div class="col-check">
+            <input
+              type="checkbox"
+              aria-label="Select all transactions"
+              [checked]="selectedIds().size > 0 && selectedIds().size === filtered().length"
+              (change)="$any($event.target).checked ? selectAll() : deselectAll()" />
+          </div>
+        }
+        <div class="unified-sort-th" [class.is-sorted]="sortField() === 'description'" (click)="toggleSort('description')" title="Sort by Description">
+          <span>Description</span>
+          <span class="material-icons sort-icon">{{ getSortIcon('description') }}</span>
+        </div>
+        <div class="unified-sort-th" [class.is-sorted]="sortField() === 'category'" (click)="toggleSort('category')" title="Sort by Category">
+          <span>Category</span>
+          <span class="material-icons sort-icon">{{ getSortIcon('category') }}</span>
+        </div>
+        <div class="unified-sort-th" [class.is-sorted]="sortField() === 'type'" (click)="toggleSort('type')" title="Sort by Type">
+          <span>Type</span>
+          <span class="material-icons sort-icon">{{ getSortIcon('type') }}</span>
+        </div>
+        <div class="unified-sort-th" [class.is-sorted]="sortField() === 'date'" (click)="toggleSort('date')" title="Sort by Date">
+          <span>Date</span>
+          <span class="material-icons sort-icon">{{ getSortIcon('date') }}</span>
+        </div>
+        <div class="unified-sort-th col-right" [class.is-sorted]="sortField() === 'amount'" (click)="toggleSort('amount')" title="Sort by Amount">
+          <span>Amount</span>
+          <span class="material-icons sort-icon">{{ getSortIcon('amount') }}</span>
+        </div>
+        <div class="col-actions-head"></div>
+      </div>
+
+      @for (tx of filtered(); track tx.id || $index) {
+        <div
+          class="unified-grid-row tx-grid-row"
+          [class.has-select]="selectMode()"
+          [class.is-selectable]="selectMode()"
+          [class.selected]="selectMode() && tx.id && isSelected(tx.id)"
+          (click)="selectMode() && tx.id && toggleSelection(tx.id)">
+          @if (selectMode()) {
+            <div class="col-check" (click)="$event.stopPropagation()">
+              <input
+                type="checkbox"
+                [attr.aria-label]="'Select ' + tx.description"
+                [checked]="tx.id ? isSelected(tx.id) : false"
+                (change)="tx.id && toggleSelection(tx.id)" />
+            </div>
           }
-        </tbody>
-      </table>
-    } @else {
+
+          <div class="tx-col-desc">
+            <span class="material-icons tx-type-icon" [class]="getTypeClass(tx.type)">{{ getTypeIcon(tx.type) }}</span>
+            <div class="tx-desc-stack">
+              <span class="tx-desc-title">{{ tx.description }}</span>
+              @if (tx.notes) {
+                <span class="tx-desc-note">{{ tx.notes }}</span>
+              }
+            </div>
+          </div>
+
+          <div class="tx-col-cat">
+            <span class="badge badge-primary">{{ tx.category }}</span>
+            @if (tx.bank) {
+              <span class="badge">{{ tx.bank }}</span>
+            }
+          </div>
+
+          <div class="tx-col-type">
+            <span class="tx-type-label" [class]="getTypeClass(tx.type)">{{ tx.type }}</span>
+          </div>
+
+          <div class="tx-col-date">
+            {{ formatDate(tx.date) | date:'MMM d, yyyy' }}
+          </div>
+
+          <div class="tx-col-amount tabular-nums">
+            <span class="tx-amount-val" [class]="getTypeClass(tx.type)">
+              {{ tx.type === 'Income' || tx.type === 'Sell' ? '+' : '-' }}{{ hideAmounts() ? '₹••••••' : (tx.amount | currency:'INR':'symbol':'1.0-0') }}
+            </span>
+          </div>
+
+          <div class="tx-col-actions" (click)="$event.stopPropagation()">
+            <button type="button" class="btn-icon" (click)="openEdit(tx)" title="Edit Transaction" aria-label="Edit transaction">
+              <span class="material-icons sm-icon">edit</span>
+            </button>
+            <button type="button" class="btn-icon btn-delete" (click)="delete(tx.id!)" title="Delete Transaction" aria-label="Delete transaction">
+              <span class="material-icons sm-icon">delete</span>
+            </button>
+          </div>
+        </div>
+      }
+    </div>
+
+    <!-- Mobile Stacked Transaction Cards (<=768px - Zero Horizontal Scroll) -->
+    <div class="unified-mobile-cards-list mobile-only">
+      @for (tx of filtered(); track tx.id || $index) {
+        <div
+          class="unified-mobile-card tx-mobile-card"
+          [class.is-selectable]="selectMode()"
+          [class.selected]="selectMode() && tx.id && isSelected(tx.id)"
+          (click)="selectMode() && tx.id && toggleSelection(tx.id)">
+          <div class="mob-card-header">
+            <div class="mob-tx-left">
+              @if (selectMode()) {
+                <input
+                  type="checkbox"
+                  class="mob-select-checkbox"
+                  [attr.aria-label]="'Select ' + tx.description"
+                  [checked]="tx.id ? isSelected(tx.id) : false"
+                  (click)="$event.stopPropagation()"
+                  (change)="tx.id && toggleSelection(tx.id)" />
+              }
+              <span class="material-icons tx-type-icon" [class]="getTypeClass(tx.type)">{{ getTypeIcon(tx.type) }}</span>
+              <div class="mob-tx-meta-wrap">
+                <div class="mob-tx-title">{{ tx.description }}</div>
+                <div class="mob-tx-sub">
+                  <span>{{ tx.type }}</span>
+                  <span>·</span>
+                  <span>{{ formatDate(tx.date) | date:'MMM d, yyyy' }}</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="mob-tx-amount tabular-nums" [class]="getTypeClass(tx.type)">
+              {{ tx.type === 'Income' || tx.type === 'Sell' ? '+' : '-' }}{{ hideAmounts() ? '₹••••••' : (tx.amount | currency:'INR':'symbol':'1.0-0') }}
+            </div>
+          </div>
+
+          @if (tx.notes) {
+            <div class="mob-tx-notes">{{ tx.notes }}</div>
+          }
+
+          <div class="mob-card-footer">
+            <div class="mob-tx-badges">
+              <span class="badge badge-primary">{{ tx.category }}</span>
+              @if (tx.bank) {
+                <span class="badge">{{ tx.bank }}</span>
+              }
+            </div>
+
+            <div class="mob-tx-actions" (click)="$event.stopPropagation()">
+              <button type="button" class="btn-icon" (click)="openEdit(tx)" title="Edit Transaction" aria-label="Edit transaction">
+                <span class="material-icons sm-icon">edit</span>
+              </button>
+              <button type="button" class="btn-icon btn-delete" (click)="delete(tx.id!)" title="Delete Transaction" aria-label="Delete transaction">
+                <span class="material-icons sm-icon">delete</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      }
+    </div>
+  } @else {
+    <div class="card tx-empty-card">
       <app-empty-state
         icon="receipt_long"
         title="No transactions found"
         description="Try changing filters or add a new transaction.">
       </app-empty-state>
-    }
-  </div>
+    </div>
+  }
 </div>
 
-<!-- Modal -->
+<!-- Add / Edit Transaction Modal -->
 @if (showModal()) {
   <div class="modal-overlay" (click)="closeModal()">
     <div class="modal" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <h3>{{ editingId() ? 'Edit' : 'Add' }} Transaction</h3>
-        <button class="btn-icon" (click)="closeModal()" title="Close">
+        <button type="button" class="btn-icon" (click)="closeModal()" title="Close">
           <span class="material-icons">close</span>
         </button>
       </div>
@@ -252,8 +481,8 @@
         </div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-ghost" (click)="closeModal()">Cancel</button>
-        <button class="btn btn-primary" (click)="save()" [disabled]="saving()">
+        <button type="button" class="btn btn-ghost" (click)="closeModal()">Cancel</button>
+        <button type="button" class="btn btn-primary" (click)="save()" [disabled]="saving()">
           {{ saving() ? 'Saving...' : 'Save' }}
         </button>
       </div>
@@ -285,7 +514,7 @@
             </p>
           </div>
         </div>
-        <button class="btn-icon" (click)="closeDeleteModal()" [disabled]="deleting()" title="Close">
+        <button type="button" class="btn-icon" (click)="closeDeleteModal()" [disabled]="deleting()" title="Close">
           <span class="material-icons">close</span>
         </button>
       </div>
@@ -304,20 +533,20 @@
         <div class="delete-summary-cards">
           <div class="del-card">
             <span class="del-card-label">Count</span>
-            <span class="del-card-value">{{ txPendingDeletion().length }}</span>
+            <span class="del-card-value tabular-nums">{{ txPendingDeletion().length }}</span>
           </div>
-          <div class="del-card" style="grid-column: span 2;">
+          <div class="del-card del-card-wide">
             <span class="del-card-label">Total Amount</span>
-            <span class="del-card-value">{{ deleteTotalAmount() | currency:'INR':'symbol':'1.0-0' }}</span>
+            <span class="del-card-value tabular-nums">{{ deleteTotalAmount() | currency:'INR':'symbol':'1.0-0' }}</span>
           </div>
         </div>
 
         <div class="delete-list-section">
           <div class="delete-list-header">
-            <span>Transactions to be removed:</span>
+            <span>Transactions to be removed</span>
             <span class="delete-list-counter">{{ txPendingDeletion().length }} item{{ txPendingDeletion().length > 1 ? 's' : '' }}</span>
           </div>
-          <div class="delete-items-list custom-scrollbar">
+          <div class="delete-items-list">
             @for (tx of txPendingDeletion(); track tx.id || tx.description) {
               <div class="delete-item-row">
                 <div class="item-main">
@@ -337,7 +566,7 @@
                 </div>
 
                 <div class="item-financials">
-                  <span class="item-val" [class.text-success]="tx.type === 'Income' || tx.type === 'Sell'" [class.text-danger]="tx.type === 'Expense' || tx.type === 'Buy'">
+                  <span class="item-val tabular-nums" [class.text-success]="tx.type === 'Income' || tx.type === 'Sell'" [class.text-danger]="tx.type === 'Expense' || tx.type === 'Buy'">
                     {{ tx.type === 'Income' || tx.type === 'Sell' ? '+' : '-' }}{{ tx.amount | currency:'INR':'symbol':'1.0-0' }}
                   </span>
                 </div>
@@ -348,10 +577,10 @@
       </div>
 
       <div class="modal-footer delete-modal-footer">
-        <button class="btn btn-ghost" (click)="closeDeleteModal()" [disabled]="deleting()">
+        <button type="button" class="btn btn-ghost" (click)="closeDeleteModal()" [disabled]="deleting()">
           Cancel
         </button>
-        <button class="btn btn-danger btn-confirm-delete" (click)="confirmDelete()" [disabled]="deleting()">
+        <button type="button" class="btn btn-danger btn-confirm-delete" (click)="confirmDelete()" [disabled]="deleting()">
           @if (deleting()) {
             <span class="material-icons spin sm-icon">sync</span>
             <span>Deleting ({{ txPendingDeletion().length }})...</span>

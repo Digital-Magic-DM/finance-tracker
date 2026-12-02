@@ -1,11 +1,11 @@
 <div class="modal-overlay" (click)="close()">
-  <div class="import-modal" (click)="$event.stopPropagation()">
+  <div class="modal import-modal" (click)="$event.stopPropagation()">
     <div class="modal-header">
       <h3>
-        <span class="material-icons" style="vertical-align: middle; margin-right: 8px;">cloud_upload</span>
-        Import Transactions
+        <span class="material-icons header-icon">cloud_upload</span>
+        <span>Import Transactions</span>
       </h3>
-      <button class="btn-icon" (click)="close()">
+      <button type="button" class="btn-icon" (click)="close()" title="Close" aria-label="Close import modal">
         <span class="material-icons">close</span>
       </button>
     </div>
@@ -16,7 +16,7 @@
         <p class="upload-subtitle">Import your bank statements or app transaction logs (CSV / Excel).</p>
 
         <div class="supported-formats">
-          <span class="material-icons" style="font-size: 16px; color: var(--text-muted)">info</span>
+          <span class="material-icons info-icon">info</span>
           <span>Supports: <strong>.csv</strong>, <strong>.xlsx</strong>, <strong>.xls</strong></span>
         </div>
 
@@ -29,15 +29,15 @@
           (click)="fileInput.click()"
         >
           <span class="material-icons drop-icon">account_balance_wallet</span>
-          <span class="drop-title">Drag & drop your statement here</span>
+          <span class="drop-title">Drag &amp; drop your statement here</span>
           <span class="drop-subtitle">or click to browse</span>
           <input #fileInput type="file" accept=".csv,.xlsx,.xls" hidden (change)="onFileSelected($event)" />
         </div>
 
         @if (error()) {
           <div class="error-msg">
-            <span class="material-icons" style="font-size: 18px">error_outline</span>
-            {{ error() }}
+            <span class="material-icons error-icon">error_outline</span>
+            <span>{{ error() }}</span>
           </div>
         }
       </div>
@@ -48,25 +48,26 @@
       <div class="modal-body preview-body">
         <div class="preview-header">
           <div class="detected-badge">
-            <span class="material-icons" style="font-size: 16px">check_circle</span>
-            Transactions Detected
+            <span class="material-icons check-icon">check_circle</span>
+            <span>Transactions Detected</span>
           </div>
-          <span class="preview-count">{{ selectedCount }} of {{ rows().length }} selected</span>
+          <span class="preview-count tabular-nums">{{ selectedCount }} of {{ rows().length }} selected</span>
         </div>
 
         @if (fileName()) {
           <div class="file-name-badge">
-            <span class="material-icons" style="font-size: 16px">description</span>
-            {{ fileName() }}
+            <span class="material-icons file-icon">description</span>
+            <span class="file-name-text">{{ fileName() }}</span>
           </div>
         }
 
-        <div class="preview-table-wrap">
+        <!-- Desktop Scrollable Table (Zero Overflow Clipping) -->
+        <div class="preview-table-wrap desktop-only">
           <table class="preview-table">
             <thead>
               <tr>
-                <th style="width: 40px">
-                  <input type="checkbox" [checked]="selectedCount === rows().length" (change)="toggleAll()" />
+                <th class="col-check-th">
+                  <input type="checkbox" aria-label="Toggle all rows" [checked]="selectedCount === rows().length" (change)="toggleAll()" />
                 </th>
                 <th>Date</th>
                 <th>Description</th>
@@ -77,12 +78,18 @@
             <tbody>
               @for (row of rows(); track $index) {
                 <tr [class.deselected]="!row.selected" (click)="toggleRow($index)">
-                  <td><input type="checkbox" [checked]="row.selected" (click)="$event.stopPropagation()" (change)="toggleRow($index)" /></td>
-                  <td>{{ row.transaction.date | date:'dd MMM yyyy' }}</td>
+                  <td>
+                    <input
+                      type="checkbox"
+                      [attr.aria-label]="'Select ' + row.transaction.description"
+                      [checked]="row.selected"
+                      (click)="$event.stopPropagation()"
+                      (change)="toggleRow($index)" />
+                  </td>
+                  <td class="date-cell">{{ row.transaction.date | date:'dd MMM yyyy' }}</td>
                   <td class="name-cell">{{ row.transaction.description }}</td>
-                  <td class="num" [class.positive]="row.transaction.type === 'Income'" [class.negative]="row.transaction.type === 'Expense'">
-                    {{ row.transaction.type === 'Income' ? '+' : '-' }}
-                    {{ row.transaction.amount | currency:'INR':'symbol':'1.0-0' }}
+                  <td class="num tabular-nums" [class.positive]="row.transaction.type === 'Income'" [class.negative]="row.transaction.type === 'Expense'">
+                    {{ row.transaction.type === 'Income' ? '+' : '-' }}{{ row.transaction.amount | currency:'INR':'symbol':'1.0-0' }}
                   </td>
                   <td>
                     <span class="type-badge" [class.income]="row.transaction.type === 'Income'" [class.expense]="row.transaction.type === 'Expense'">
@@ -95,23 +102,70 @@
           </table>
         </div>
 
+        <!-- Mobile Stacked Preview Cards (<=768px) -->
+        <div class="preview-mobile-wrap mobile-only">
+          <div class="preview-mobile-select-bar">
+            <label class="select-all-label">
+              <input type="checkbox" [checked]="selectedCount === rows().length" (change)="toggleAll()" />
+              <span>Select All ({{ rows().length }})</span>
+            </label>
+            <span class="tabular-nums selected-meta">{{ selectedCount }} selected</span>
+          </div>
+
+          <div class="unified-mobile-cards-list preview-mobile-cards">
+            @for (row of rows(); track $index) {
+              <div
+                class="unified-mobile-card preview-mobile-card"
+                [class.selected]="row.selected"
+                [class.deselected]="!row.selected"
+                (click)="toggleRow($index)">
+                <div class="mob-card-header">
+                  <div class="mob-preview-left">
+                    <input
+                      type="checkbox"
+                      [attr.aria-label]="'Select ' + row.transaction.description"
+                      [checked]="row.selected"
+                      (click)="$event.stopPropagation()"
+                      (change)="toggleRow($index)" />
+                    <div class="mob-preview-info">
+                      <span class="mob-preview-title">{{ row.transaction.description }}</span>
+                      <span class="mob-preview-date">{{ row.transaction.date | date:'dd MMM yyyy' }}</span>
+                    </div>
+                  </div>
+                  <div class="mob-preview-right">
+                    <span class="mob-preview-amt tabular-nums" [class.positive]="row.transaction.type === 'Income'" [class.negative]="row.transaction.type === 'Expense'">
+                      {{ row.transaction.type === 'Income' ? '+' : '-' }}{{ row.transaction.amount | currency:'INR':'symbol':'1.0-0' }}
+                    </span>
+                    <span class="type-badge" [class.income]="row.transaction.type === 'Income'" [class.expense]="row.transaction.type === 'Expense'">
+                      {{ row.transaction.type }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+
         @if (error()) {
           <div class="error-msg">
-            <span class="material-icons" style="font-size: 18px">error_outline</span>
-            {{ error() }}
+            <span class="material-icons error-icon">error_outline</span>
+            <span>{{ error() }}</span>
           </div>
         }
       </div>
 
       <div class="modal-footer">
-        <button class="btn btn-ghost" (click)="reset()">
-          <span class="material-icons" style="font-size: 18px">arrow_back</span> Back
+        <button type="button" class="btn btn-ghost" (click)="reset()">
+          <span class="material-icons sm-icon">arrow_back</span>
+          <span>Back</span>
         </button>
-        <button class="btn btn-primary" [disabled]="importing() || selectedCount === 0" (click)="confirmImport()">
+        <button type="button" class="btn btn-primary" [disabled]="importing() || selectedCount === 0" (click)="confirmImport()">
           @if (importing()) {
-            <span class="material-icons spin" style="font-size: 18px">sync</span> Importing...
+            <span class="material-icons spin sm-icon">sync</span>
+            <span>Importing...</span>
           } @else {
-            <span class="material-icons" style="font-size: 18px">download_done</span> Import {{ selectedCount }} Transactions
+            <span class="material-icons sm-icon">download_done</span>
+            <span>Import {{ selectedCount }} Transactions</span>
           }
         </button>
       </div>
@@ -128,11 +182,13 @@
           <strong>{{ importedCount() }}</strong> transactions added successfully
         </p>
         <div class="done-actions">
-          <button class="btn btn-ghost" (click)="reset()">
-            <span class="material-icons" style="font-size: 18px">add</span> Import More
+          <button type="button" class="btn btn-ghost" (click)="reset()">
+            <span class="material-icons sm-icon">add</span>
+            <span>Import More</span>
           </button>
-          <button class="btn btn-primary" (click)="close()">
-            <span class="material-icons" style="font-size: 18px">done</span> Done
+          <button type="button" class="btn btn-primary" (click)="close()">
+            <span class="material-icons sm-icon">done</span>
+            <span>Done</span>
           </button>
         </div>
       </div>

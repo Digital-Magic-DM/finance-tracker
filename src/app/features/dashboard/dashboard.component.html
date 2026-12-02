@@ -1,146 +1,124 @@
 <div class="dashboard">
-  <!-- Top Dashboard Bar -->
-  <div class="dashboard-topbar">
-    <div class="topbar-title-group">
-      <h1 class="dashboard-heading">Portfolio Overview</h1>
-      <p class="dashboard-subheading">
-        <span class="subheading-desc">Real-time financial intelligence</span>
-        @if (lastRefreshed()) {
-          <span class="refresh-meta">· Synced {{ lastRefreshed() }}</span>
-        }
-      </p>
-    </div>
-    <div class="topbar-actions">
-      <button class="btn btn-sync-quotes" (click)="refreshQuotes()" [disabled]="isRefreshing()" title="Fetch latest market quotes for all holdings">
-        <span class="material-icons" [class.spin-active]="isRefreshing()">sync</span>
-        <span class="sync-label">{{ isRefreshing() ? 'Updating...' : 'Sync Live Prices' }}</span>
-      </button>
-    </div>
-  </div>
+  <!-- Unified Page Control Bar -->
+  <app-page-control-bar
+    title="Portfolio Overview"
+    subtitle="Real-time financial intelligence"
+    [compact]="true">
+    @if (lastRefreshed()) {
+      <span bar-subtitle-meta class="refresh-meta">· Synced {{ lastRefreshed() }}</span>
+    }
 
-  <!-- Stats Row (Strict 4-Box Grid) -->
-  <div class="stats-grid">
-    <div class="card stat-card net-worth-card" [title]="totalLiabilities() > 0 ? 'Net Worth = Total Assets - Total Loan Debt' : 'Total Asset Portfolio Value'">
-      <div class="material-icons stat-icon">{{ totalLiabilities() > 0 ? 'account_balance' : 'inventory_2' }}</div>
-      <p class="stat-label">{{ totalLiabilities() > 0 ? 'Net Worth (Assets - Debt)' : 'Total Assets' }}</p>
-      <div class="stat-value">₹{{ (totalLiabilities() > 0 ? netWorthAfterDebt() : totalNetWorth()) | number:'1.0-0' }}</div>
-      <div class="stat-change positive">
-        @if (totalLiabilities() > 0) {
-          ₹{{ totalNetWorth() | number:'1.0-0' }} assets · ₹{{ totalLiabilities() | number:'1.0-0' }} debt
-        } @else {
-          Across {{ allocations().length }} categories
-        }
-      </div>
-    </div>
+    <button
+      bar-actions
+      type="button"
+      class="action-tool-btn btn-sync-quotes"
+      (click)="refreshQuotes()"
+      [disabled]="isRefreshing()"
+      title="Fetch latest market quotes for all holdings">
+      <span class="material-icons sm-icon" [class.spin-active]="isRefreshing()">sync</span>
+      <span class="btn-text sync-label">{{ isRefreshing() ? 'Updating...' : 'Sync Live Prices' }}</span>
+    </button>
+  </app-page-control-bar>
 
-    <div class="card stat-card">
-      <div class="material-icons stat-icon">paid</div>
-      <p class="stat-label">Invested</p>
-      <div class="stat-value">₹{{ totalCost() | number:'1.0-0' }}</div>
-      <div class="stat-change text-muted">{{ assets().length }} total holdings</div>
-    </div>
+  <!-- Hero Summary Card (Net Worth / Invested / Overall P&L / Today's P&L / Monthly Net) -->
+  <app-hero-summary-card
+    [attr.title]="totalLiabilities() > 0 ? 'Net Worth = Total Assets - Total Loan Debt' : 'Total Asset Portfolio Value'"
+    [label]="heroLabel()"
+    [count]="assets().length"
+    [mainAmount]="heroMainAmount()"
+    [subLabel]="heroSubLabel()"
+    [metrics]="heroMetrics()"
+    [columns]="4"
+    [hideAmounts]="hideAmounts()"
+    (hideAmountsToggle)="toggleHideAmounts()"
+  />
 
-    <div class="card stat-card">
-      <div class="material-icons stat-icon">trending_up</div>
-      <p class="stat-label">Overall Profit/Loss</p>
-      <div class="stat-value" [class.text-success]="totalGain() >= 0" [class.text-danger]="totalGain() < 0">
-        {{ totalGain() >= 0 ? '+' : '' }}₹{{ totalGain() | number:'1.0-0' }}
-      </div>
-      <div class="stat-change" [class.text-success]="totalGainPct() >= 0" [class.text-danger]="totalGainPct() < 0">
-        {{ totalGainPct() >= 0 ? '+' : '' }}{{ totalGainPct() | number:'1.2-2' }}% all-time
-      </div>
-    </div>
-
-    <div class="card stat-card">
-      <div class="material-icons stat-icon">show_chart</div>
-      <p class="stat-label">Today's P&L</p>
-      <div class="stat-value" [class.text-success]="totalDaysGain() >= 0" [class.text-danger]="totalDaysGain() < 0">
-        {{ totalDaysGain() >= 0 ? '+' : '' }}₹{{ totalDaysGain() | number:'1.0-0' }}
-      </div>
-      <div class="stat-change" [class.text-success]="totalDaysGainPct() >= 0" [class.text-danger]="totalDaysGainPct() < 0">
-        {{ totalDaysGainPct() >= 0 ? '+' : '' }}{{ totalDaysGainPct() | number:'1.2-2' }}% today
-      </div>
-    </div>
-  </div>
-
-  <!-- Insights & Status Strip (Financial Health, Active SIPs, Loan EMIs) -->
+  <!-- Insights & Status Strip (Goals, Financial Health, Active SIPs, Loan EMIs) -->
   <div class="dashboard-highlights-bar">
     @if (goalService.goals().length > 0) {
-      <div class="highlight-chip goal-chip" routerLink="/app/goals" title="View Financial Goals Progress">
-        <div class="chip-icon-box" style="background: rgba(16, 185, 129, 0.12); color: #10b981;">
+      <a class="highlight-chip goal-chip" routerLink="/app/goals" title="View Financial Goals Progress">
+        <div class="chip-icon-box tone-emerald">
           <span class="material-icons">flag</span>
         </div>
         <div class="chip-text">
           <span class="chip-label">Goal Progress</span>
-          <span class="chip-value">
-            {{ goalService.summaryMetrics().overallProgressPct }}% of ₹{{ goalService.summaryMetrics().totalTargetAmount | number:'1.0-0' }}
+          <span class="chip-value tabular-nums">
+            {{ goalService.summaryMetrics().overallProgressPct }}% of ₹{{ hideAmounts() ? '••••••' : (goalService.summaryMetrics().totalTargetAmount | number:'1.0-0') }}
           </span>
         </div>
         <span class="material-icons chip-arrow">arrow_forward</span>
-      </div>
+      </a>
     }
 
-    <div class="highlight-chip health-chip" routerLink="/app/essentials" title="View Financial Health Deep Dive">
-      <div class="chip-icon-box" [style.background]="healthStatus().color + '1a'" [style.color]="healthStatus().color">
+    <a class="highlight-chip health-chip" routerLink="/app/essentials" title="View Financial Health Deep Dive">
+      <div class="chip-icon-box" [style.background]="healthStatus().bg" [style.color]="healthStatus().color">
         <span class="material-icons">{{ healthStatus().icon }}</span>
       </div>
       <div class="chip-text">
         <span class="chip-label">Financial Health</span>
-        <span class="chip-value" [style.color]="healthStatus().color">
+        <span class="chip-value tabular-nums" [style.color]="healthStatus().color">
           {{ essentialsService.healthScore() }}/10 · {{ healthStatus().label }} ({{ essentialsService.runwayMonths() | number:'1.1-1' }}m runway)
         </span>
       </div>
       <span class="material-icons chip-arrow">arrow_forward</span>
-    </div>
+    </a>
 
     @if (sipService.summaryMetrics().totalActiveSips > 0) {
-      <div class="highlight-chip sip-chip" routerLink="/app/sip" title="Manage SIP">
-        <div class="chip-icon-box" style="background: rgba(139, 92, 246, 0.12); color: #8b5cf6;">
+      <a class="highlight-chip sip-chip" routerLink="/app/sip" title="Manage SIP">
+        <div class="chip-icon-box tone-purple">
           <span class="material-icons">autorenew</span>
         </div>
         <div class="chip-text">
           <span class="chip-label">Monthly SIP Commitment</span>
-          <span class="chip-value" style="color: #8b5cf6;">
-            ₹{{ sipService.summaryMetrics().totalMonthlyCommitment | number:'1.0-0' }}/mo
+          <span class="chip-value tabular-nums tone-purple-text">
+            ₹{{ hideAmounts() ? '••••••' : (sipService.summaryMetrics().totalMonthlyCommitment | number:'1.0-0') }}/mo
             @if (sipService.summaryMetrics().nextUpcomingSip; as nextSip) {
               · Next: {{ nextSip.daysRemaining === 0 ? 'Debiting Today' : ('in ' + nextSip.daysRemaining + 'd') }}
             }
           </span>
         </div>
         <span class="material-icons chip-arrow">arrow_forward</span>
-      </div>
+      </a>
     }
 
     @if (totalLiabilities() > 0) {
-      <div class="highlight-chip emi-chip" routerLink="/app/emi" title="Manage Loans & Liabilities">
-        <div class="chip-icon-box" style="background: rgba(239, 68, 68, 0.12); color: #ef4444;">
+      <a class="highlight-chip emi-chip" routerLink="/app/emi" title="Manage Loans & Liabilities">
+        <div class="chip-icon-box tone-danger">
           <span class="material-icons">credit_card</span>
         </div>
         <div class="chip-text">
           <span class="chip-label">Loan Liabilities</span>
-          <span class="chip-value text-danger">
-            ₹{{ totalLiabilities() | number:'1.0-0' }} · ₹{{ totalMonthlyEmi() | number:'1.0-0' }}/mo EMI
+          <span class="chip-value tabular-nums text-danger">
+            ₹{{ hideAmounts() ? '••••••' : (totalLiabilities() | number:'1.0-0') }} · ₹{{ hideAmounts() ? '••••' : (totalMonthlyEmi() | number:'1.0-0') }}/mo EMI
           </span>
         </div>
         <span class="material-icons chip-arrow">arrow_forward</span>
-      </div>
+      </a>
     }
   </div>
 
-  <!-- Brutalist Quote Row -->
+  <!-- Soft-Minimalist Daily Insight Card -->
   @if (dailyQuote(); as quote) {
-    <div class="card brutal-quote-card">
-      <div class="quote-header">
-        <div class="quote-header-title">
-            <span class="quote-icon">{{ quote.icon }}</span>
-            <span class="quote-title">REALITY CHECK</span>
+    <section class="card daily-insight-card" aria-label="Daily insight">
+      <div class="insight-header">
+        <div class="insight-title-group">
+          <span class="insight-icon-badge" aria-hidden="true">{{ quote.icon }}</span>
+          <div class="insight-title-stack">
+            <span class="insight-badge">Daily Insight</span>
+            <span class="insight-sub">Reality check</span>
+          </div>
         </div>
-        <button class="btn-refresh" (click)="refreshQuote()" aria-label="Refresh Quote" title="Next reality check">
-            <span class="material-icons">refresh</span>
+        <button
+          type="button"
+          class="btn-icon insight-refresh-btn"
+          (click)="refreshQuote()"
+          aria-label="Refresh Daily Insight"
+          title="Next daily insight">
+          <span class="material-icons sm-icon">refresh</span>
         </button>
       </div>
-      <p class="quote-text">"{{ quote.text }}"</p>
-    </div>
+      <blockquote class="insight-text">“{{ quote.text }}”</blockquote>
+    </section>
   }
 
   <!-- Charts Row -->
@@ -149,16 +127,16 @@
     <div class="card chart-card">
       <div class="card-header">
         <h3>Portfolio Allocation</h3>
-        <span class="badge badge-primary">{{ assets().length }} Assets</span>
+        <span class="badge badge-primary tabular-nums">{{ assets().length }} Assets</span>
       </div>
       @if (allocations().length > 0) {
         <app-portfolio-chart [allocations]="allocations()" />
       } @else {
-        <div class="empty-state">
-          <span class="material-icons empty-icon">insert_chart</span>
-          <span class="empty-title">No assets yet</span>
-          <span class="empty-text">Add your first asset to see allocation</span>
-        </div>
+        <app-empty-state
+          icon="insert_chart"
+          title="No assets yet"
+          description="Add your first asset to see allocation.">
+        </app-empty-state>
       }
     </div>
 
@@ -166,16 +144,16 @@
     <div class="card chart-card">
       <div class="card-header">
         <h3>Net Worth History</h3>
-        <span class="badge badge-success">{{ networthHistory().length }} Points</span>
+        <span class="badge badge-success tabular-nums">{{ networthHistory().length }} Points</span>
       </div>
       @if (networthHistory().length > 0) {
         <app-networth-chart [data]="networthHistory()" />
       } @else {
-        <div class="empty-state">
-          <span class="material-icons empty-icon">trending_up</span>
-          <span class="empty-title">Building history...</span>
-          <span class="empty-text">Visit daily to track your net worth</span>
-        </div>
+        <app-empty-state
+          icon="trending_up"
+          title="Building history..."
+          description="Visit daily to track your net worth.">
+        </app-empty-state>
       }
     </div>
   </div>
@@ -186,7 +164,7 @@
     <div class="card recent-tx">
       <div class="card-header">
         <h3>Recent Transactions</h3>
-        <a routerLink="/app/transactions" class="btn btn-ghost" style="font-size:12px; padding: 6px 12px;">View All →</a>
+        <a routerLink="/app/transactions" class="btn btn-ghost btn-sm">View All →</a>
       </div>
 
       @if (recentTransactions().length > 0) {
@@ -200,26 +178,26 @@
                 <p class="tx-desc">{{ tx.description }}</p>
                 <span class="tx-meta">{{ tx.category }} · {{ formatDate(tx.date) | date:'MMM d' }}</span>
               </div>
-              <div class="tx-amount" [class]="getTransactionClass(tx.type)">
-                {{ tx.type === 'Income' || tx.type === 'Sell' ? '+' : '-' }}
-                {{ tx.amount | currency:'INR':'symbol':'1.0-0' }}
+              <div class="tx-amount tabular-nums" [class]="getTransactionClass(tx.type)">
+                {{ tx.type === 'Income' || tx.type === 'Sell' ? '+' : '-' }}{{ hideAmounts() ? '₹••••••' : (tx.amount | currency:'INR':'symbol':'1.0-0') }}
               </div>
             </div>
           }
         </div>
       } @else {
-        <div class="empty-state">
-          <span class="material-icons empty-icon">receipt_long</span>
-          <span class="empty-title">No transactions yet</span>
-        </div>
+        <app-empty-state
+          icon="receipt_long"
+          title="No transactions yet"
+          description="Your latest transactions will appear here.">
+        </app-empty-state>
       }
     </div>
 
-    <!-- Allocation details -->
+    <!-- Asset Breakdown -->
     <div class="card allocation-detail">
       <div class="card-header">
         <h3>Asset Breakdown</h3>
-        <a routerLink="/app/assets" class="btn btn-ghost" style="font-size:12px; padding: 6px 12px;">Manage →</a>
+        <a routerLink="/app/assets" class="btn btn-ghost btn-sm">Manage →</a>
       </div>
 
       @if (allocations().length > 0) {
@@ -233,18 +211,19 @@
               <div class="alloc-bar-wrap">
                 <div class="alloc-bar" [style.width.%]="alloc.percentage" [style.background]="alloc.color"></div>
               </div>
-              <div class="alloc-values">
-                <span class="alloc-value">{{ alloc.value | currency:'INR':'symbol':'1.0-0' }}</span>
+              <div class="alloc-values tabular-nums">
+                <span class="alloc-value">{{ hideAmounts() ? '₹••••••' : (alloc.value | currency:'INR':'symbol':'1.0-0') }}</span>
                 <span class="alloc-pct">{{ alloc.percentage | number:'1.1-1' }}%</span>
               </div>
             </div>
           }
         </div>
       } @else {
-        <div class="empty-state">
-          <span class="material-icons empty-icon">category</span>
-          <span class="empty-title">No assets yet</span>
-        </div>
+        <app-empty-state
+          icon="category"
+          title="No assets yet"
+          description="Add holdings to view category breakdown.">
+        </app-empty-state>
       }
     </div>
 
@@ -252,7 +231,7 @@
     <div class="card app-holdings">
       <div class="card-header">
         <h3>App-wise Holdings</h3>
-        <span class="badge badge-secondary">{{ appWiseHoldings().length }} Apps</span>
+        <span class="badge tabular-nums">{{ appWiseHoldings().length }} Apps</span>
       </div>
 
       @if (appWiseHoldings().length > 0) {
@@ -266,20 +245,22 @@
               <div class="alloc-bar-wrap">
                 <div class="alloc-bar" [style.width.%]="app.percentage" [style.background]="app.color"></div>
               </div>
-              <div class="alloc-values">
-                <span class="alloc-value">{{ app.value | currency:'INR':'symbol':'1.0-0' }}</span>
+              <div class="alloc-values tabular-nums">
+                <span class="alloc-value">{{ hideAmounts() ? '₹••••••' : (app.value | currency:'INR':'symbol':'1.0-0') }}</span>
                 <span class="alloc-pct">{{ app.percentage | number:'1.1-1' }}%</span>
               </div>
             </div>
           }
         </div>
       } @else {
-        <div class="empty-state">
-          <span class="material-icons empty-icon">apps</span>
-          <span class="empty-title">No holdings recorded</span>
-        </div>
+        <app-empty-state
+          icon="apps"
+          title="No holdings recorded"
+          description="Import or tag assets by platform to see distribution.">
+        </app-empty-state>
       }
     </div>
+
     <!-- Monthly Wise Spending -->
     <div class="card monthly-wise-spent">
       <div class="card-header">
@@ -290,23 +271,29 @@
         <div class="alloc-list">
           @for (item of monthlySpendingTrend(); track item.month) {
             <div class="alloc-item">
-              <div class="alloc-info" style="width: 60px;">
-                <span class="alloc-label fw-bold">{{ item.month }}</span>
+              <div class="alloc-info">
+                <div class="alloc-dot spending-dot"></div>
+                <span class="alloc-label fw-semibold">{{ item.month }}</span>
               </div>
               <div class="alloc-bar-wrap">
-                <div class="alloc-bar" [style.width.%]="(item.amount / monthlySpendingTrend()[0].amount) * 100" style="background: var(--accent-danger-blend) !important;"></div>
+                <div
+                  class="alloc-bar"
+                  [style.width.%]="(item.amount / monthlySpendingMax()) * 100"
+                  style="background: var(--accent-danger-blend);">
+                </div>
               </div>
-              <div class="alloc-values">
-                <span class="alloc-value">{{ item.amount | currency:'INR':'symbol':'1.0-0' }}</span>
+              <div class="alloc-values tabular-nums">
+                <span class="alloc-value">{{ hideAmounts() ? '₹••••••' : (item.amount | currency:'INR':'symbol':'1.0-0') }}</span>
               </div>
             </div>
           }
         </div>
       } @else {
-        <div class="empty-state">
-          <span class="material-icons empty-icon">bar_chart</span>
-          <span class="empty-title">No spending data</span>
-        </div>
+        <app-empty-state
+          icon="bar_chart"
+          title="No spending data"
+          description="Record expenses to track monthly spending trends.">
+        </app-empty-state>
       }
     </div>
   </div>

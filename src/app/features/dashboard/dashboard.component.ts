@@ -7,7 +7,6 @@ import { SnapshotService } from '../../services/snapshot.service';
 import { GoogleFinanceService } from '../../services/google-finance.service';
 import { PriceService } from '../../services/price.service';
 
-
 import {
     TransactionType,
     AssetType, AssetAllocation, Asset,
@@ -16,6 +15,12 @@ import {
 } from '../../models/finance.models';
 import { PortfolioChartComponent } from '../../shared/portfolio-chart/portfolio-chart.component';
 import { NetworthChartComponent } from '../../shared/networth-chart/networth-chart.component';
+import {
+    PageControlBarComponent,
+    HeroSummaryCardComponent,
+    HeroMetricItem,
+    EmptyStateComponent,
+} from '../../shared/ui';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { EssentialsService } from '../../services/essentials.service';
 import { GoalService } from '../../services/goal.service';
@@ -26,7 +31,17 @@ import quotesDataFile from '../../../assets/quotes.json';
 @Component({
     selector: 'app-dashboard',
     standalone: true,
-    imports: [CurrencyPipe, DatePipe, DecimalPipe, RouterLink, PortfolioChartComponent, NetworthChartComponent],
+    imports: [
+        CurrencyPipe,
+        DatePipe,
+        DecimalPipe,
+        RouterLink,
+        PortfolioChartComponent,
+        NetworthChartComponent,
+        PageControlBarComponent,
+        HeroSummaryCardComponent,
+        EmptyStateComponent,
+    ],
     templateUrl: './dashboard.component.html',
     styleUrl: './dashboard.component.scss',
     changeDetection: ChangeDetectionStrategy.OnPush
@@ -53,6 +68,41 @@ export class DashboardComponent implements OnInit {
     isRefreshing = signal(false);
     lastRefreshed = signal<string | null>(null);
     quoteOffset = signal(0);
+    hideAmounts = signal<boolean>(this.readHideAmountsPref());
+
+    private readHideAmountsPref(): boolean {
+        try {
+            return typeof localStorage !== 'undefined' && localStorage.getItem('hideDashboardAmounts') === 'true';
+        } catch {
+            return false;
+        }
+    }
+
+    toggleHideAmounts(): void {
+        this.hideAmounts.update((prev) => {
+            const next = !prev;
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    localStorage.setItem('hideDashboardAmounts', String(next));
+                }
+            } catch {
+                // ignore storage errors
+            }
+            return next;
+        });
+    }
+
+    private formatInr(val: number, decimals = 0): string {
+        return Math.abs(val).toLocaleString('en-IN', {
+            minimumFractionDigits: decimals,
+            maximumFractionDigits: decimals,
+        });
+    }
+
+    private formatSignedInr(val: number): string {
+        const sign = val > 0 ? '+' : val < 0 ? '-' : '';
+        return `${sign}₹${this.formatInr(val, 0)}`;
+    }
 
     dailyQuote = computed(() => {
         const data: any = quotesDataFile;
@@ -153,12 +203,78 @@ export class DashboardComponent implements OnInit {
         return total > 0 ? (this.totalDaysGain() / total) * 100 : 0;
     });
 
+    heroLabel = computed(() =>
+        this.totalLiabilities() > 0 ? 'Net Worth (Assets - Debt)' : 'Total Assets'
+    );
+
+    heroMainAmount = computed(() => {
+        const val = this.totalLiabilities() > 0 ? this.netWorthAfterDebt() : this.totalNetWorth();
+        return `₹${this.formatInr(val, 0)}`;
+    });
+
+    heroSubLabel = computed(() => {
+        if (this.totalLiabilities() > 0) {
+            if (this.hideAmounts()) {
+                return '₹•••••• assets · ₹•••••• debt';
+            }
+            return `₹${this.formatInr(this.totalNetWorth())} assets · ₹${this.formatInr(this.totalLiabilities())} debt`;
+        }
+        const catCount = this.allocations().length;
+        return `Across ${catCount} ${catCount === 1 ? 'category' : 'categories'}`;
+    });
+
+    heroMetrics = computed<HeroMetricItem[]>(() => {
+        const gain = this.totalGain();
+        const gainPct = this.totalGainPct();
+        const dayGain = this.totalDaysGain();
+        const dayGainPct = this.totalDaysGainPct();
+        const mIncome = this.monthlyIncome();
+        const mExpense = this.monthlyExpense();
+        const mNet = mIncome - mExpense;
+        const masked = this.hideAmounts();
+
+        return [
+            {
+                label: 'Invested',
+                value: `₹${this.formatInr(this.totalCost())}`,
+                subValue: `${this.assets().length} total holdings`,
+                tone: 'default',
+            },
+            {
+                label: 'Overall P&L',
+                value: this.formatSignedInr(gain),
+                subValue: `${gainPct >= 0 ? '+' : ''}${gainPct.toFixed(2)}% all-time`,
+                tone: gain >= 0 ? 'positive' : 'negative',
+            },
+            {
+                label: "Today's P&L",
+                value: this.formatSignedInr(dayGain),
+                subValue: `${dayGainPct >= 0 ? '+' : ''}${dayGainPct.toFixed(2)}% today`,
+                tone: dayGain >= 0 ? 'positive' : 'negative',
+            },
+            {
+                label: 'This Month Net',
+                value: this.formatSignedInr(mNet),
+                subValue: masked
+                    ? 'In ₹•••• · Out ₹••••'
+                    : `In ₹${this.formatInr(mIncome)} · Out ₹${this.formatInr(mExpense)}`,
+                tone: mNet >= 0 ? 'positive' : 'negative',
+            },
+        ];
+    });
+
     healthStatus = computed(() => {
         const score = this.essentialsService.healthScore();
-        if (score >= 9) return { label: 'Optimal', color: 'var(--accent-success-blend)', icon: 'auto_awesome' };
-        if (score >= 7.5) return { label: 'Strong', color: 'var(--accent-success-blend)', icon: 'verified' };
-        if (score >= 5) return { label: 'Stable', color: 'var(--accent-warning-blend)', icon: 'check_circle' };
-        return { label: 'Needs Focus', color: 'var(--accent-danger-blend)', icon: 'error' };
+        if (score >= 9) {
+            return { label: 'Optimal', color: 'var(--accent-emerald-text)', bg: 'var(--accent-emerald-soft)', icon: 'auto_awesome' };
+        }
+        if (score >= 7.5) {
+            return { label: 'Strong', color: 'var(--accent-emerald-text)', bg: 'var(--accent-emerald-soft)', icon: 'verified' };
+        }
+        if (score >= 5) {
+            return { label: 'Stable', color: 'var(--accent-warning-blend)', bg: 'rgba(217, 119, 6, 0.12)', icon: 'check_circle' };
+        }
+        return { label: 'Needs Focus', color: 'var(--accent-danger-blend)', bg: 'rgba(var(--accent-danger-rgb), 0.12)', icon: 'error' };
     });
 
     async refreshQuotes() {
@@ -334,6 +450,12 @@ export class DashboardComponent implements OnInit {
             .map(([month, amount]) => ({ month, amount }))
             .reverse()
             .slice(0, 4);
+    });
+
+    monthlySpendingMax = computed(() => {
+        const list = this.monthlySpendingTrend();
+        if (list.length === 0) return 1;
+        return Math.max(...list.map((i) => i.amount), 1);
     });
 
     async ngOnInit() {
