@@ -3,6 +3,8 @@ import { CommonModule, DecimalPipe, formatNumber } from '@angular/common';
 import { Router, ActivatedRoute } from '@angular/router';
 import { AssetService } from '../../../services/asset.service';
 import { SnapshotService } from '../../../services/snapshot.service';
+import { PriceService } from '../../../services/price.service';
+import { GoogleFinanceService } from '../../../services/google-finance.service';
 import { NetworthChartComponent } from '../../../shared/networth-chart/networth-chart.component';
 import { Asset, AssetType, NetWorthPoint } from '../../../models/finance.models';
 import {
@@ -12,7 +14,19 @@ import {
 } from '../../../shared/ui';
 import { toSignal } from '@angular/core/rxjs-interop';
 
-export type PortfolioAnalysisTab = 'stocks' | 'mutual_funds' | 'bonds' | 'all';
+export type PortfolioAnalysisTab = 'stocks' | 'mutual_funds' | 'bonds' | 'bank_cash' | 'all';
+
+const STOCK_SEGMENT_TYPES: readonly AssetType[] = [
+    AssetType.Stock,
+    AssetType.USStock,
+    AssetType.ETF,
+    AssetType.Gold,
+    AssetType.Crypto,
+    AssetType.Other,
+];
+const MF_SEGMENT_TYPES: readonly AssetType[] = [AssetType.MutualFund];
+const BONDS_SEGMENT_TYPES: readonly AssetType[] = [AssetType.Bond, AssetType.FixedDeposit];
+const BANK_CASH_SEGMENT_TYPES: readonly AssetType[] = [AssetType.SavingsAccount, AssetType.Cash];
 
 @Component({
     selector: 'app-portfolio-analysis',
@@ -31,6 +45,8 @@ export type PortfolioAnalysisTab = 'stocks' | 'mutual_funds' | 'bonds' | 'all';
 export class PortfolioAnalysisComponent implements OnInit {
     private assetService = inject(AssetService);
     private snapshotService = inject(SnapshotService);
+    private priceService = inject(PriceService);
+    private googleFinance = inject(GoogleFinanceService);
     private router = inject(Router);
     private route = inject(ActivatedRoute);
 
@@ -42,7 +58,7 @@ export class PortfolioAnalysisComponent implements OnInit {
 
     ngOnInit(): void {
         const queryTab = this.route.snapshot.queryParams['tab'];
-        if (queryTab && ['stocks', 'mutual_funds', 'bonds', 'all'].includes(queryTab)) {
+        if (queryTab && ['stocks', 'mutual_funds', 'bonds', 'bank_cash', 'all'].includes(queryTab)) {
             this.activeTab.set(queryTab as PortfolioAnalysisTab);
         }
     }
@@ -61,28 +77,72 @@ export class PortfolioAnalysisComponent implements OnInit {
         this.hideAmounts.update(v => !v);
     }
 
+    private isSgbAsset(asset: Asset): boolean {
+        return (
+            asset.type === AssetType.Gold &&
+            (!!asset.subType?.includes('SGB') ||
+                !!asset.name?.toLowerCase().includes('sgb') ||
+                !!asset.name?.toLowerCase().includes('goldbond'))
+        );
+    }
+
+    private segmentTypesForTab(tab: PortfolioAnalysisTab): readonly AssetType[] {
+        switch (tab) {
+            case 'stocks':
+                return STOCK_SEGMENT_TYPES;
+            case 'mutual_funds':
+                return MF_SEGMENT_TYPES;
+            case 'bonds':
+                return BONDS_SEGMENT_TYPES;
+            case 'bank_cash':
+                return BANK_CASH_SEGMENT_TYPES;
+            case 'all':
+            default:
+                return Object.values(AssetType);
+        }
+    }
+
     filteredAssets = computed(() => {
         const all = this.assets();
         const tab = this.activeTab();
         switch (tab) {
             case 'stocks':
-                return all.filter(a => a.type === AssetType.Stock || a.type === AssetType.USStock || a.type === AssetType.Gold);
+                return all.filter(
+                    a =>
+                        (a.type === AssetType.Stock ||
+                            a.type === AssetType.USStock ||
+                            a.type === AssetType.ETF ||
+                            a.type === AssetType.Crypto ||
+                            a.type === AssetType.Other ||
+                            (a.type === AssetType.Gold && !this.isSgbAsset(a)))
+                );
             case 'mutual_funds':
                 return all.filter(a => a.type === AssetType.MutualFund);
             case 'bonds':
-                return all.filter(a => a.type === AssetType.Bond || a.type === AssetType.FixedDeposit);
+                return all.filter(
+                    a =>
+                        a.type === AssetType.Bond ||
+                        a.type === AssetType.FixedDeposit ||
+                        this.isSgbAsset(a)
+                );
+            case 'bank_cash':
+                return all.filter(a => a.type === AssetType.SavingsAccount || a.type === AssetType.Cash);
             case 'all':
             default:
-                return all.filter(a => a.type !== AssetType.Cash && a.type !== AssetType.SavingsAccount);
+                return all;
         }
     });
 
     currentValue = computed(() => {
-        return this.filteredAssets().reduce((sum, a) => sum + (this.getAssetValue(a)), 0);
+        return this.filteredAssets().reduce((sum, a) => sum + this.getAssetValue(a), 0);
     });
 
     investedValue = computed(() => {
-        return this.filteredAssets().reduce((sum, a) => sum + (Number(a.buyPrice || 0) * Number(a.quantity || 0)), 0);
+        return this.filteredAssets().reduce((sum, a) => sum + this.getAssetCost(a), 0);
+    });
+
+    totalPortfolioValue = computed(() => {
+        return this.assets().reduce((sum, a) => sum + this.getAssetValue(a), 0);
     });
 
     totalGain = computed(() => {
@@ -112,15 +172,31 @@ export class PortfolioAnalysisComponent implements OnInit {
     chartPoints = computed<NetWorthPoint[]>(() => {
         const assets = this.filteredAssets();
         const snaps = this.snapshots();
-        return this.snapshotService.buildNetWorthPoints(snaps, assets);
+        const tab = this.activeTab();
+        return this.snapshotService.buildSegmentPoints(
+            snaps,
+            assets,
+            this.segmentTypesForTab(tab),
+            tab === 'all'
+        );
     });
 
     pageTitle = computed(() => {
         const tab = this.activeTab();
         if (tab === 'mutual_funds') return 'MF Portfolio analysis';
         if (tab === 'bonds') return 'Bonds & Fixed Income analysis';
+        if (tab === 'bank_cash') return 'Bank & Cash analysis';
         if (tab === 'all') return 'Overall Portfolio analysis';
-        return 'Portfolio analysis';
+        return 'Stocks Portfolio analysis';
+    });
+
+    seriesLabel = computed(() => {
+        const tab = this.activeTab();
+        if (tab === 'mutual_funds') return 'MF Value';
+        if (tab === 'bonds') return 'Bonds & FD Value';
+        if (tab === 'bank_cash') return 'Bank & Cash';
+        if (tab === 'all') return 'Total Portfolio';
+        return 'Stocks Value';
     });
 
     private formatNum(val: number, digits = '1.2-2'): string {
@@ -138,9 +214,9 @@ export class PortfolioAnalysisComponent implements OnInit {
     }
 
     summaryMetrics = computed<HeroMetricItem[]>(() => {
-        const totalAssets = this.assets().length;
         const activeCount = this.filteredAssets().length;
-        const weight = totalAssets > 0 ? Math.round((activeCount / totalAssets) * 100) : 100;
+        const totalVal = this.totalPortfolioValue();
+        const weight = totalVal > 0 ? Math.round((this.currentValue() / totalVal) * 100) : 0;
 
         return [
             {
@@ -173,13 +249,21 @@ export class PortfolioAnalysisComponent implements OnInit {
     });
 
     getAssetValue(asset: Asset): number {
+        const fx = this.priceService.isUSAsset(asset) ? this.googleFinance.usdToInrRate() : 1;
         const cp = (asset.currentPrice && asset.currentPrice > 0) ? asset.currentPrice : (asset.buyPrice || 0);
-        return (asset.quantity || 0) * cp;
+        return (asset.quantity || 0) * cp * fx;
+    }
+
+    getAssetCost(asset: Asset): number {
+        const fx = this.priceService.isUSAsset(asset) ? this.googleFinance.usdToInrRate() : 1;
+        return Number(asset.buyPrice || 0) * Number(asset.quantity || 0) * fx;
     }
 
     goBack(): void {
+        const tab = this.activeTab();
+        const backTab = tab === 'all' ? 'stocks' : tab;
         this.router.navigate(['/app/assets'], {
-            queryParams: { tab: this.activeTab() }
+            queryParams: { tab: backTab }
         });
     }
 }

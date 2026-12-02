@@ -48,6 +48,16 @@
         <button
           type="button"
           class="unified-pill-btn"
+          [class.active]="activeTab() === 'bank_cash'"
+          (click)="setTab('bank_cash')"
+          role="tab"
+          [attr.aria-selected]="activeTab() === 'bank_cash'">
+          <span class="material-icons sm-icon">savings</span>
+          <span class="tab-txt">Bank &amp; Cash</span>
+        </button>
+        <button
+          type="button"
+          class="unified-pill-btn"
           [class.active]="activeTab() === 'all'"
           (click)="setTab('all')"
           role="tab"
@@ -98,7 +108,19 @@
     </div>
 
     <div class="analysis-chart-embed">
-      <app-networth-chart [data]="chartPoints()" [height]="380" [showSummaryPills]="false" />
+      @if (chartPoints().length > 0) {
+        <app-networth-chart
+          [data]="chartPoints()"
+          [height]="380"
+          [showSummaryPills]="false"
+          [primarySeriesLabel]="seriesLabel()" />
+      } @else {
+        <div class="empty-state analysis-empty-state">
+          <span class="material-icons empty-icon">query_stats</span>
+          <span class="empty-title">No holdings in this segment yet</span>
+          <span class="empty-text">Add {{ seriesLabel() }} holdings to track historical growth and returns here.</span>
+        </div>
+      }
     </div>
   </div>
 

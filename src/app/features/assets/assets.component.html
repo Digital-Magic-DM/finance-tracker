@@ -803,14 +803,18 @@
       [metrics]="bondsHeroMetrics()"
       [hideAmounts]="hideAmounts()"
       (hideAmountsToggle)="toggleHideAmounts()">
-      @if (onlyBondsAssets().length > 0 && bondCategoryFilter() !== 'BANK_CASH') {
-        <div hero-actions class="hero-action-buttons">
+      <div hero-actions class="hero-action-buttons">
+        <button type="button" class="btn-hero-analyse" (click)="openAnalysisModal()" title="View Bonds, FD &amp; Bank Analysis">
+          <span class="material-icons analyse-icon">query_stats</span>
+          <span class="analyse-text">Analyse</span>
+        </button>
+        @if (onlyBondsAssets().length > 0 && bondCategoryFilter() !== 'BANK_CASH') {
           <button type="button" class="btn-hero-analyse" title="Payout Schedule & Cash Flow">
             <span class="material-icons analyse-icon">calendar_today</span>
             <span class="analyse-text">Payout</span>
           </button>
-        </div>
-      }
+        }
+      </div>
     </app-hero-summary-card>
 
     @if (growwBondsAssets().length > 0) {

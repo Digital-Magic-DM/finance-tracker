@@ -539,8 +539,12 @@ export class AssetsComponent implements OnInit {
 
     openAnalysisModal() {
         FloatingMenuTriggerDirective.closeAll();
+        const tab =
+            this.mainAssetTab() === 'bonds' && this.bondCategoryFilter() === 'BANK_CASH'
+                ? 'bank_cash'
+                : this.mainAssetTab();
         this.router.navigate(['/app/assets/analysis'], {
-            queryParams: { tab: this.mainAssetTab() }
+            queryParams: { tab }
         });
     }
 
@@ -595,7 +599,10 @@ export class AssetsComponent implements OnInit {
 
     ngOnInit() {
         const queryTab = this.route.snapshot.queryParams['tab'];
-        if (queryTab && ['stocks', 'mutual_funds', 'bonds'].includes(queryTab)) {
+        if (queryTab === 'bank_cash') {
+            this.mainAssetTab.set('bonds');
+            this.bondCategoryFilter.set('BANK_CASH');
+        } else if (queryTab && ['stocks', 'mutual_funds', 'bonds'].includes(queryTab)) {
             this.mainAssetTab.set(queryTab as 'stocks' | 'mutual_funds' | 'bonds');
         }
         // Lazily load ticker registry for ISIN fallback display & price lookups

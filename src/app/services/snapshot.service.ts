@@ -12,6 +12,7 @@ import { PortfolioSnapshot, Asset, AssetType, NetWorthPoint } from '../models/fi
 import { PriceService } from './price.service';
 import { GoogleFinanceService } from './google-finance.service';
 import { EmiService } from './emi.service';
+import { buildSegmentNetWorthPoints } from '../shared/utils/snapshot-points.util';
 
 @Injectable({ providedIn: 'root' })
 export class SnapshotService {
@@ -159,5 +160,22 @@ export class SnapshotService {
         }
 
         return Array.from(pointsMap.values()).sort((a, b) => a.date.localeCompare(b.date));
+    }
+
+    /**
+     * Builds historical NetWorthPoint[] scoped to a single portfolio segment
+     * (e.g. Stocks, Mutual Funds, Bonds & FDs, Bank & Cash, or All Holdings).
+     */
+    buildSegmentPoints(
+        snapshots: PortfolioSnapshot[],
+        segmentAssets: Asset[],
+        segmentTypes: readonly AssetType[],
+        includeAllTypes = false
+    ): NetWorthPoint[] {
+        return buildSegmentNetWorthPoints(snapshots, segmentAssets, {
+            segmentTypes,
+            includeAllTypes,
+            getFxRate: (a) => (this.priceService.isUSAsset(a) ? this.googleFinance.usdToInrRate() : 1),
+        });
     }
 }

@@ -138,7 +138,7 @@ export type NetworthGrouping = 'ALL' | 'WEEK' | 'MONTH' | 'YEAR';
                     title="Click to toggle Net Worth line">
                     <span class="pill-dot networth-dot"></span>
                     <div class="pill-meta">
-                        <span class="pill-label">Net Worth</span>
+                        <span class="pill-label">{{ primarySeriesLabel }}</span>
                         <span class="pill-value">{{ currentNetWorth() | currency:'INR':'symbol':'1.0-0' }}</span>
                     </div>
                     <span class="material-icons toggle-icon">{{ showNetWorth() ? 'check' : 'add' }}</span>
@@ -415,6 +415,7 @@ export class NetworthChartComponent implements AfterViewInit, OnChanges, OnDestr
     @Input() height = 260;
     @Input() defaultPeriod: NetworthPeriod = 'ALL';
     @Input() showSummaryPills = true;
+    @Input() primarySeriesLabel = 'Net Worth';
 
     private themeService = inject(ThemeService);
     private chart?: Chart;
@@ -517,6 +518,9 @@ export class NetworthChartComponent implements AfterViewInit, OnChanges, OnDestr
     ngOnChanges(changes: SimpleChanges) {
         if (changes['data']) {
             this.rawPoints.set(this.data || []);
+        }
+        if (changes['primarySeriesLabel'] && this.chart) {
+            this.updateChart();
         }
     }
 
@@ -717,7 +721,7 @@ export class NetworthChartComponent implements AfterViewInit, OnChanges, OnDestr
                 labels: pts.map(p => this.formatAxisDate(p.date)),
                 datasets: [
                     {
-                        label: 'Net Worth',
+                        label: this.primarySeriesLabel,
                         data: pts.map(p => p.value),
                         borderColor: networthColor,
                         backgroundColor: networthGrad,
@@ -853,8 +857,9 @@ export class NetworthChartComponent implements AfterViewInit, OnChanges, OnDestr
 
         this.chart.data.labels = pts.map(p => this.formatAxisDate(p.date));
 
-        // Dataset 0: Net Worth
+        // Dataset 0: Primary Value Series
         if (this.chart.data.datasets[0]) {
+            this.chart.data.datasets[0].label = this.primarySeriesLabel;
             this.chart.data.datasets[0].data = pts.map(p => p.value);
             this.chart.data.datasets[0].borderColor = networthColor;
             this.chart.data.datasets[0].backgroundColor = networthGrad;
