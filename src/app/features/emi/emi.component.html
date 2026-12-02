@@ -1,147 +1,57 @@
 <div class="emi-page">
   
-  <!-- ── Page Header ── -->
-  <div class="page-header">
-    <div class="header-left">
-      <div class="title-row">
-        <h1 class="page-title">EMI &amp; Loan Manager</h1>
-      </div>
-      <p class="page-subtitle">Track loans, monthly EMI cash outflows, prepayments &amp; amortization schedules</p>
+  <!-- ── Page Control Bar ── -->
+  <app-page-control-bar
+    title="EMI & Loan Manager"
+    subtitle="Track loans, monthly EMI cash outflows, prepayments & amortization schedules"
+    [badge]="emiService.summaryMetrics().totalActiveLoans + ' Active'"
+    [showSearch]="activeTab() !== 'calculator' && activeTab() !== 'strategies'"
+    [searchQuery]="searchQuery()"
+    (searchQueryChange)="searchQuery.set($event)"
+    searchPlaceholder="Search loans, bank...">
+    <div bar-actions class="emi-bar-actions">
+      <button type="button" class="btn btn-emerald btn-sm add-main-btn" (click)="openAddModal()" title="Add New Loan or EMI">
+        <span class="plus-icon">+</span>
+        <span class="btn-text">Add Loan</span>
+      </button>
+
+      <button type="button" class="action-tool-btn" (click)="exportDataJson()" title="Export loans data as JSON">
+        <span class="material-icons sm-icon">arrow_upward</span>
+        <span class="btn-text">Export</span>
+      </button>
     </div>
+  </app-page-control-bar>
 
-      <div class="header-actions">
-        <button class="btn btn-primary btn-sm add-main-btn" (click)="openAddModal()" title="Add New Loan or EMI">
-          <span class="plus-icon">+</span>
-          <span class="btn-text">Add Loan</span>
-        </button>
-
-        <button class="btn btn-ghost btn-sm action-tool-btn" (click)="exportDataJson()" title="Export loans data as JSON">
-          <span class="material-icons sm-icon">arrow_upward</span>
-          <span class="btn-text">Export</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- ── Executive Summary Cards ── -->
-    @if (emiService.summaryMetrics(); as metrics) {
-      <div class="summary-grid">
-        <!-- Monthly EMI Card -->
-        <div class="card summary-card emi-highlight">
-          <div class="card-icon-wrap" style="color: #ef4444; background: rgba(239, 68, 68, 0.1);">
-            <span class="material-icons">credit_card</span>
-          </div>
-          <div class="card-content">
-            <div class="s-label">Monthly EMI Outflow</div>
-            <div class="s-value emi-val">
-              {{ metrics.totalMonthlyEmi | currency:'INR':'symbol':'1.0-0' }}
-              <span class="per-month">/ month</span>
-            </div>
-            <div class="s-sub">
-              Across <strong>{{ metrics.totalActiveLoans }}</strong> active loan{{ metrics.totalActiveLoans === 1 ? '' : 's' }}
-            </div>
-          </div>
-        </div>
-
-        <!-- Total Outstanding Card -->
-        <div class="card summary-card">
-          <div class="card-icon-wrap" style="color: #3b82f6; background: rgba(59, 130, 246, 0.1);">
-            <span class="material-icons">account_balance</span>
-          </div>
-          <div class="card-content">
-            <div class="s-label">Outstanding Principal</div>
-            <div class="s-value text-blue">
-              {{ metrics.totalOutstandingBalance | currency:'INR':'symbol':'1.0-0' }}
-            </div>
-            <div class="s-sub">
-              Total Borrowed: {{ metrics.totalOriginalPrincipal | currency:'INR':'symbol':'1.0-0' }}
-            </div>
-          </div>
-        </div>
-
-        <!-- Total Interest Card -->
-        <div class="card summary-card">
-          <div class="card-icon-wrap" style="color: #f59e0b; background: rgba(245, 158, 11, 0.1);">
-            <span class="material-icons">trending_up</span>
-          </div>
-          <div class="card-content">
-            <div class="s-label">Total Interest Cost</div>
-            <div class="s-value text-amber">
-              {{ metrics.totalInterestPayable | currency:'INR':'symbol':'1.0-0' }}
-            </div>
-            <div class="s-sub">
-              Paid so far: {{ metrics.totalInterestPaid | currency:'INR':'symbol':'1.0-0' }}
-            </div>
-          </div>
-        </div>
-
-        <!-- Next EMI Countdown Card -->
-        <div class="card summary-card">
-          <div class="card-icon-wrap" style="color: #10b981; background: rgba(16, 185, 129, 0.1);">
-            <span class="material-icons">event_upcoming</span>
-          </div>
-          <div class="card-content">
-            <div class="s-label">Next Payment Due</div>
-            @if (metrics.nextUpcomingEmi; as next) {
-              <div class="s-value text-green">{{ next.amount | currency:'INR':'symbol':'1.0-0' }}</div>
-              <div class="s-sub">
-                {{ next.loanName }} · <strong>{{ next.dueDateStr }}</strong>
-                @if (next.daysRemaining === 0) {
-                  <span class="due-pill due-today">Due Today</span>
-                } @else if (next.daysRemaining <= 5) {
-                  <span class="due-pill due-soon">In {{ next.daysRemaining }}d</span>
-                }
-              </div>
-            } @else {
-              <div class="s-value text-muted">—</div>
-              <div class="s-sub">No active loans due</div>
-            }
-          </div>
-        </div>
-
-        <!-- FOIR / Debt-to-Income Health Card -->
-        @if (emiService.foirMetrics(); as foir) {
-          <div class="card summary-card foir-card" (click)="openEditIncomeModal()" title="Click to configure monthly income">
-            @if (!foir.isConfigured) {
-              <div class="card-icon-wrap" style="color: var(--text-muted); background: var(--bg-secondary);">
-                <span class="material-icons">account_balance_wallet</span>
-              </div>
-              <div class="card-content">
-                <div class="s-label foir-label-row">
-                  <span>Debt-To-Income (FOIR)</span>
-                  <span class="material-icons sm-edit-icon">add_circle_outline</span>
-                </div>
-                <div class="s-value foir-not-configured">
-                  Not Set
-                  <span class="foir-tag neutral">Optional</span>
-                </div>
-                <div class="s-sub">
-                  Tap to set monthly salary &amp; check borrowing health
-                </div>
-              </div>
-            } @else {
-              <div class="card-icon-wrap" [style.color]="foir.status === 'healthy' ? '#10b981' : foir.status === 'moderate' ? '#f59e0b' : '#ef4444'" [style.background]="foir.status === 'healthy' ? 'rgba(16, 185, 129, 0.1)' : foir.status === 'moderate' ? 'rgba(245, 158, 11, 0.1)' : 'rgba(239, 68, 68, 0.1)'">
-                <span class="material-icons">health_and_safety</span>
-              </div>
-              <div class="card-content">
-                <div class="s-label foir-label-row">
-                  <span>Debt-To-Income (FOIR)</span>
-                  <span class="material-icons sm-edit-icon">edit</span>
-                </div>
-                <div class="s-value" [class.text-green]="foir.status === 'healthy'" [class.text-amber]="foir.status === 'moderate'" [class.text-danger]="foir.status === 'risky'">
-                  {{ foir.foirPct }}%
-                  <span class="foir-tag" [class.healthy]="foir.status === 'healthy'" [class.moderate]="foir.status === 'moderate'" [class.risky]="foir.status === 'risky'">
-                    {{ foir.status === 'healthy' ? 'Healthy' : foir.status === 'moderate' ? 'Moderate' : 'High Risk' }}
-                  </span>
-                </div>
-                <div class="s-sub">
-                  Income: {{ foir.monthlyIncome | currency:'INR':'symbol':'1.0-0' }} · Headroom: {{ foir.remainingBorrowingCapacity | currency:'INR':'symbol':'1.0-0' }}
-                </div>
-              </div>
-            }
-          </div>
+  <!-- ── Hero Summary Card ── -->
+  @if (heroSummary(); as hero) {
+    <app-hero-summary-card
+      class="emi-hero-summary"
+      label="Monthly EMI Outflow"
+      [count]="hero.count"
+      [mainAmount]="hero.mainAmount"
+      [subLabel]="hero.subLabel"
+      [metrics]="hero.items"
+      [columns]="4">
+      <div hero-subtitle class="emi-hero-subtitle-badges">
+        @if (hero.next && hero.next.daysRemaining === 0) {
+          <span class="due-pill due-today">Due Today · {{ hero.next.loanName }}</span>
+        } @else if (hero.next && hero.next.daysRemaining <= 5) {
+          <span class="due-pill due-soon">Due in {{ hero.next.daysRemaining }}d · {{ hero.next.loanName }}</span>
         }
       </div>
-    }
+
+      <div hero-actions>
+        <button
+          type="button"
+          class="action-tool-btn btn-foir-edit"
+          (click)="openEditIncomeModal()"
+          title="Configure monthly net income for FOIR">
+          <span class="material-icons sm-icon">health_and_safety</span>
+          <span>{{ hero.foir.isConfigured ? 'FOIR: ' + hero.foir.foirPct + '%' : 'Set Income (FOIR)' }}</span>
+        </button>
+      </div>
+    </app-hero-summary-card>
+  }
 
     <!-- ── Tax Relief Insight Banner ── -->
     @if (emiService.taxDeductionSummary(); as tax) {
@@ -356,101 +266,92 @@
       }
     }
 
-    <!-- ── Navigation Tabs & Toolbar ── -->
-    <div class="toolbar-section">
-      <div class="tabs-scroll-container">
-        <div class="tabs-group">
-          <button
-            class="tab-btn"
-            [class.active]="activeTab() === 'active'"
-            (click)="activeTab.set('active')">
-            <span class="material-icons tab-icon">check_circle</span>
-            <span>Active</span>
-            <span class="tab-badge">{{ emiService.summaryMetrics().totalActiveLoans }}</span>
-          </button>
+    <!-- ── Unified Status Pills, Category Filter & View Toggle ── -->
+    <div class="emi-controls-strip">
+      <div class="unified-pill-group emi-tabs-pills">
+        <button
+          type="button"
+          class="unified-pill-btn"
+          [class.active]="activeTab() === 'active'"
+          (click)="activeTab.set('active')">
+          <span class="material-icons tab-icon">check_circle</span>
+          <span>Active</span>
+          <span class="tab-badge">{{ emiService.summaryMetrics().totalActiveLoans }}</span>
+        </button>
 
-          <button
-            class="tab-btn"
-            [class.active]="activeTab() === 'closed'"
-            (click)="activeTab.set('closed')">
-            <span class="material-icons tab-icon">task_alt</span>
-            <span>Closed</span>
-          </button>
+        <button
+          type="button"
+          class="unified-pill-btn"
+          [class.active]="activeTab() === 'closed'"
+          (click)="activeTab.set('closed')">
+          <span class="material-icons tab-icon">task_alt</span>
+          <span>Closed</span>
+        </button>
 
-          <button
-            class="tab-btn"
-            [class.active]="activeTab() === 'all'"
-            (click)="activeTab.set('all')">
-            <span class="material-icons tab-icon">list_alt</span>
-            <span>All ({{ emiService.loans().length }})</span>
-          </button>
+        <button
+          type="button"
+          class="unified-pill-btn"
+          [class.active]="activeTab() === 'all'"
+          (click)="activeTab.set('all')">
+          <span class="material-icons tab-icon">list_alt</span>
+          <span>All</span>
+          <span class="tab-badge">{{ emiService.loans().length }}</span>
+        </button>
 
-          <button
-            class="tab-btn"
-            [class.active]="activeTab() === 'strategies'"
-            (click)="activeTab.set('strategies')">
-            <span class="material-icons tab-icon">trending_down</span>
-            <span>Payoff Strategies</span>
-          </button>
+        <button
+          type="button"
+          class="unified-pill-btn"
+          [class.active]="activeTab() === 'strategies'"
+          (click)="activeTab.set('strategies')">
+          <span class="material-icons tab-icon">trending_down</span>
+          <span>Payoff Strategies</span>
+        </button>
 
-          <button
-            class="tab-btn calc-tab-btn"
-            [class.active]="activeTab() === 'calculator'"
-            (click)="activeTab.set('calculator')">
-            <span class="material-icons tab-icon">calculate</span>
-            <span>EMI Simulator</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          class="unified-pill-btn"
+          [class.active]="activeTab() === 'calculator'"
+          (click)="activeTab.set('calculator')">
+          <span class="material-icons tab-icon">calculate</span>
+          <span>EMI Simulator</span>
+        </button>
       </div>
 
       <!-- Filters & Views (shown when not on calculator or strategies tab) -->
       @if (activeTab() !== 'calculator' && activeTab() !== 'strategies') {
-        <div class="filters-wrap">
-          <div class="filter-inputs-row">
-            <!-- Category Filter -->
-            <div class="category-select-wrap">
-              <select
-                class="form-control category-select"
-                [ngModel]="selectedCategory()"
-                (ngModelChange)="selectedCategory.set($event)">
-                <option value="All">All Categories</option>
-                @for (cat of loanCategories; track cat) {
-                  <option [value]="cat">{{ LOAN_CONFIG[cat].label }}</option>
-                }
-              </select>
-            </div>
-
-            <!-- Search Box -->
-            <div class="search-box">
-              <span class="material-icons search-icon">search</span>
-              <input
-                class="form-control search-input"
-                type="text"
-                placeholder="Search loans, bank..."
-                [ngModel]="searchQuery()"
-                (ngModelChange)="searchQuery.set($event)"
-              />
-              @if (searchQuery()) {
-                <button class="clear-search-btn" (click)="searchQuery.set('')">×</button>
+        <div class="emi-filter-actions">
+          <div class="category-select-wrap">
+            <select
+              appCustomSelect
+              class="form-control category-select"
+              [ngModel]="selectedCategory()"
+              (ngModelChange)="selectedCategory.set($event)"
+              aria-label="Filter by loan category">
+              <option value="All">All Categories</option>
+              @for (cat of loanCategories; track cat) {
+                <option [value]="cat">{{ LOAN_CONFIG[cat].label }}</option>
               }
-            </div>
+            </select>
           </div>
 
-          <!-- View Mode Toggle -->
-          <div class="view-toggle">
+          <div class="view-mode-pill-group desktop-only-toggle">
             <button
-              class="toggle-btn"
+              type="button"
+              class="view-pill-btn"
               [class.active]="viewMode() === 'cards'"
               (click)="viewMode.set('cards')"
               title="Card Grid View">
-              <span class="material-icons">grid_view</span>
+              <span class="material-icons sm-icon">grid_view</span>
+              <span class="btn-text">Cards</span>
             </button>
             <button
-              class="toggle-btn"
+              type="button"
+              class="view-pill-btn"
               [class.active]="viewMode() === 'table'"
               (click)="viewMode.set('table')"
               title="Table View">
-              <span class="material-icons">table_rows</span>
+              <span class="material-icons sm-icon">table_rows</span>
+              <span class="btn-text">Table</span>
             </button>
           </div>
         </div>
@@ -461,6 +362,140 @@
 
     <!-- TAB 1, 2, 3: LOAN LIST (CARDS OR TABLE) -->
     @if (activeTab() !== 'calculator' && activeTab() !== 'strategies') {
+      <ng-template #loanCardTpl let-loan>
+        <div class="card loan-card" [class.closed-card]="loan.status === 'Closed'">
+          <!-- Card Top Header -->
+          <div class="loan-card-header">
+            <div class="header-identity">
+              <div class="category-icon-box" [style.color]="LOAN_CONFIG[loan.loanType].color" [style.background]="LOAN_CONFIG[loan.loanType].color + '18'">
+                <span class="material-icons">{{ LOAN_CONFIG[loan.loanType].icon }}</span>
+              </div>
+              <div class="identity-text">
+                <h3 class="loan-title" [title]="loan.name">{{ loan.name }}</h3>
+                <div class="lender-name">
+                  {{ loan.lender }}
+                  @if (loan.accountNumber) {
+                    <span class="acc-badge">Acc: {{ loan.accountNumber }}</span>
+                  }
+                </div>
+              </div>
+            </div>
+
+            <div class="status-wrap">
+              <span class="status-pill" [class.status-active]="loan.status === 'Active'" [class.status-closed]="loan.status === 'Closed'">
+                {{ loan.status }}
+              </span>
+            </div>
+          </div>
+
+          <!-- Card Body: EMI & Due Badge -->
+          <div class="loan-emi-banner">
+            <div class="emi-amount-group">
+              <span class="emi-label">Monthly EMI</span>
+              <div class="emi-big-amount tabular-nums">
+                {{ loan.emiAmount | currency:'INR':'symbol':'1.0-0' }}
+              </div>
+            </div>
+
+            <div class="due-info-box">
+              <span class="due-title">Due Cycle</span>
+              <span class="due-date-str">
+                {{ loan.dueDay }}th of month
+              </span>
+              @if (loan.status === 'Active') {
+                <span class="next-due-tag">Next: {{ getNextDueDateStr(loan) }}</span>
+              }
+            </div>
+          </div>
+
+          <!-- Progress Bar -->
+          <div class="progress-section">
+            <div class="progress-labels">
+              <span>Tenure Progress: <strong>{{ loan.paidEmis }} / {{ loan.tenureMonths }}</strong> EMIs</span>
+              <span class="pct-text tabular-nums">{{ getProgressPct(loan) }}%</span>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" [style.width.%]="getProgressPct(loan)" [style.background]="loan.status === 'Closed' ? '#00d09c' : LOAN_CONFIG[loan.loanType].color"></div>
+            </div>
+          </div>
+
+          <!-- Metrics Two-Column Breakdown -->
+          <div class="metrics-grid tabular-nums">
+            <div class="metric-item">
+              <span class="m-label">Outstanding Balance</span>
+              <span class="m-val highlight-val">
+                {{ getOutstandingBalance(loan) | currency:'INR':'symbol':'1.0-0' }}
+              </span>
+            </div>
+
+            <div class="metric-item">
+              <span class="m-label">Original Principal</span>
+              <span class="m-val">
+                {{ loan.principalAmount | currency:'INR':'symbol':'1.0-0' }}
+              </span>
+            </div>
+
+            <div class="metric-item">
+              <span class="m-label">Interest Rate</span>
+              <span class="m-val">
+                {{ loan.interestRate }}% <small>p.a.</small>
+              </span>
+            </div>
+
+            <div class="metric-item">
+              <span class="m-label">Remaining Tenure</span>
+              <span class="m-val">
+                {{ getRemainingMonths(loan) }} mos
+                <small>({{ (getRemainingMonths(loan) / 12) | number:'1.1-1' }}y)</small>
+              </span>
+            </div>
+          </div>
+
+          <!-- Card Footer Actions -->
+          <div class="loan-card-footer">
+            @if (loan.status === 'Active') {
+              <div class="primary-actions">
+                <button type="button" class="btn btn-action-pay" (click)="recordPayment(loan)" title="Record payment for this month">
+                  <span class="material-icons">check</span>
+                  <span>Pay EMI</span>
+                </button>
+
+                <button type="button" class="btn btn-action-tool" (click)="openPrepaymentModal(loan)" title="Make a part-payment / prepayment">
+                  <span class="material-icons">savings</span>
+                  <span>Prepay</span>
+                </button>
+              </div>
+            }
+
+            <div class="secondary-actions">
+              <button type="button" class="btn btn-action-tool btn-schedule" (click)="openSchedule(loan)" title="View complete amortization schedule">
+                <span class="material-icons">calendar_month</span>
+                <span class="schedule-text">Schedule</span>
+              </button>
+
+              <div class="more-actions-menu">
+                @if (loan.status === 'Active') {
+                  <button type="button" class="btn-icon text-amber" (click)="forecloseLoan(loan)" title="Foreclose / Settle Loan">
+                    <span class="material-icons">lock_clock</span>
+                  </button>
+                }
+                @if (loan.paidEmis > 0 && loan.status === 'Active') {
+                  <button type="button" class="btn-icon" (click)="undoPayment(loan)" title="Undo last payment">
+                    <span class="material-icons">undo</span>
+                  </button>
+                }
+                <button type="button" class="btn-icon" (click)="openEditModal(loan)" title="Edit loan details">
+                  <span class="material-icons">edit</span>
+                </button>
+                <button type="button" class="btn-icon btn-delete" (click)="deleteLoan(loan)" title="Delete loan">
+                  <span class="material-icons sm-icon">delete</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </ng-template>
+
       @if (filteredLoans().length === 0) {
         <div class="empty-state card">
           <div class="empty-icon-wrap">
@@ -472,9 +507,9 @@
           </p>
           <div class="empty-actions">
             @if (searchQuery() || selectedCategory() !== 'All') {
-              <button class="btn btn-ghost" (click)="searchQuery.set(''); selectedCategory.set('All')">Clear Filters</button>
+              <button type="button" class="btn btn-ghost" (click)="searchQuery.set(''); selectedCategory.set('All')">Clear Filters</button>
             } @else {
-              <button class="btn btn-primary" (click)="openAddModal()">
+              <button type="button" class="btn btn-emerald" (click)="openAddModal()">
                 <span class="plus-icon">+</span> Add Your First Loan
               </button>
             }
@@ -484,144 +519,12 @@
         <!-- ── Cards Grid View ── -->
         <div class="loans-grid">
           @for (loan of filteredLoans(); track loan.id) {
-            <div class="card loan-card" [class.closed-card]="loan.status === 'Closed'">
-              
-              <!-- Card Top Header -->
-              <div class="loan-card-header">
-                <div class="header-identity">
-                  <div class="category-icon-box" [style.color]="LOAN_CONFIG[loan.loanType].color" [style.background]="LOAN_CONFIG[loan.loanType].color + '18'">
-                    <span class="material-icons">{{ LOAN_CONFIG[loan.loanType].icon }}</span>
-                  </div>
-                  <div class="identity-text">
-                    <h3 class="loan-title" [title]="loan.name">{{ loan.name }}</h3>
-                    <div class="lender-name">
-                      {{ loan.lender }}
-                      @if (loan.accountNumber) {
-                        <span class="acc-badge">Acc: {{ loan.accountNumber }}</span>
-                      }
-                    </div>
-                  </div>
-                </div>
-
-                <div class="status-wrap">
-                  <span class="status-pill" [class.status-active]="loan.status === 'Active'" [class.status-closed]="loan.status === 'Closed'">
-                    {{ loan.status }}
-                  </span>
-                </div>
-              </div>
-
-              <!-- Card Body: EMI & Due Badge -->
-              <div class="loan-emi-banner">
-                <div class="emi-amount-group">
-                  <span class="emi-label">Monthly EMI</span>
-                  <div class="emi-big-amount">
-                    {{ loan.emiAmount | currency:'INR':'symbol':'1.0-0' }}
-                  </div>
-                </div>
-
-                <div class="due-info-box">
-                  <span class="due-title">Due Cycle</span>
-                  <span class="due-date-str">
-                    {{ loan.dueDay }}th of month
-                  </span>
-                  @if (loan.status === 'Active') {
-                    <span class="next-due-tag">Next: {{ getNextDueDateStr(loan) }}</span>
-                  }
-                </div>
-              </div>
-
-              <!-- Progress Bar -->
-              <div class="progress-section">
-                <div class="progress-labels">
-                  <span>Tenure Progress: <strong>{{ loan.paidEmis }} / {{ loan.tenureMonths }}</strong> EMIs</span>
-                  <span class="pct-text">{{ getProgressPct(loan) }}%</span>
-                </div>
-                <div class="progress-track">
-                  <div class="progress-fill" [style.width.%]="getProgressPct(loan)" [style.background]="loan.status === 'Closed' ? '#10b981' : LOAN_CONFIG[loan.loanType].color"></div>
-                </div>
-              </div>
-
-              <!-- Metrics Two-Column Breakdown -->
-              <div class="metrics-grid">
-                <div class="metric-item">
-                  <span class="m-label">Outstanding Balance</span>
-                  <span class="m-val highlight-val">
-                    {{ getOutstandingBalance(loan) | currency:'INR':'symbol':'1.0-0' }}
-                  </span>
-                </div>
-
-                <div class="metric-item">
-                  <span class="m-label">Original Principal</span>
-                  <span class="m-val">
-                    {{ loan.principalAmount | currency:'INR':'symbol':'1.0-0' }}
-                  </span>
-                </div>
-
-                <div class="metric-item">
-                  <span class="m-label">Interest Rate</span>
-                  <span class="m-val">
-                    {{ loan.interestRate }}% <small>p.a.</small>
-                  </span>
-                </div>
-
-                <div class="metric-item">
-                  <span class="m-label">Remaining Tenure</span>
-                  <span class="m-val">
-                    {{ getRemainingMonths(loan) }} mos
-                    <small>({{ (getRemainingMonths(loan) / 12) | number:'1.1-1' }}y)</small>
-                  </span>
-                </div>
-              </div>
-
-              <!-- Card Footer Actions -->
-              <div class="loan-card-footer">
-                @if (loan.status === 'Active') {
-                  <div class="primary-actions">
-                    <button class="btn btn-action-pay" (click)="recordPayment(loan)" title="Record payment for this month">
-                      <span class="material-icons">check</span>
-                      <span>Pay EMI</span>
-                    </button>
-
-                    <button class="btn btn-action-tool" (click)="openPrepaymentModal(loan)" title="Make a part-payment / prepayment">
-                      <span class="material-icons">savings</span>
-                      <span>Prepay</span>
-                    </button>
-                  </div>
-                }
-
-                <div class="secondary-actions">
-                  <button class="btn btn-action-tool btn-schedule" (click)="openSchedule(loan)" title="View complete amortization schedule">
-                    <span class="material-icons">calendar_month</span>
-                    <span class="schedule-text">Schedule</span>
-                  </button>
-
-                  <div class="more-actions-menu">
-                    @if (loan.status === 'Active') {
-                      <button class="btn-icon text-amber" (click)="forecloseLoan(loan)" title="Foreclose / Settle Loan">
-                        <span class="material-icons">lock_clock</span>
-                      </button>
-                    }
-                    @if (loan.paidEmis > 0 && loan.status === 'Active') {
-                      <button class="btn-icon" (click)="undoPayment(loan)" title="Undo last payment">
-                        <span class="material-icons">undo</span>
-                      </button>
-                    }
-                    <button class="btn-icon" (click)="openEditModal(loan)" title="Edit loan details">
-                      <span class="material-icons">edit</span>
-                    </button>
-                    <button class="btn-icon btn-delete" (click)="deleteLoan(loan)" title="Delete loan">
-                      <span class="material-icons sm-icon">delete</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-            </div>
+            <ng-container *ngTemplateOutlet="loanCardTpl; context: { $implicit: loan }"></ng-container>
           }
         </div>
       } @else {
-        <!-- ── Table View ── -->
-        <div class="table-wrap card">
+        <!-- ── Desktop Table View (hidden on <=640px) ── -->
+        <div class="table-wrap card desktop-only-table">
           <table class="data-table">
             <thead>
               <tr>
@@ -740,6 +643,13 @@
               }
             </tbody>
           </table>
+        </div>
+
+        <!-- ── Mobile Stacked Cards Fallback (always renders on <=640px even if viewMode was 'table') ── -->
+        <div class="unified-mobile-cards-list mobile-only">
+          @for (loan of filteredLoans(); track loan.id) {
+            <ng-container *ngTemplateOutlet="loanCardTpl; context: { $implicit: loan }"></ng-container>
+          }
         </div>
       }
     }
@@ -1113,6 +1023,7 @@
           <div class="form-field">
             <label>Loan Category</label>
             <select
+              appCustomSelect
               class="form-control"
               [ngModel]="formModel().loanType"
               (ngModelChange)="formModel().loanType = $event">
@@ -1319,8 +1230,8 @@
           </div>
         </div>
 
-        <!-- Amortization Table -->
-        <div class="table-wrap schedule-table-wrap">
+        <!-- Amortization Table (Desktop) -->
+        <div class="table-wrap schedule-table-wrap desktop-only-table">
           <table class="data-table">
             <thead>
               <tr>
@@ -1335,7 +1246,7 @@
               </tr>
             </thead>
             <tbody>
-              @for (entry of getAmortizationSchedule(loan); track entry.monthIndex) {
+              @for (entry of selectedLoanSchedule(); track entry.monthIndex) {
                 <tr [class.paid-row]="entry.isPaid">
                   <td class="row-num">{{ entry.monthIndex }}</td>
                   <td>{{ entry.dateStr }}</td>
@@ -1355,6 +1266,45 @@
               }
             </tbody>
           </table>
+        </div>
+
+        <!-- Amortization Mobile Cards (<=640px) -->
+        <div class="unified-mobile-cards-list mobile-only schedule-mobile-cards">
+          @for (entry of selectedLoanSchedule(); track entry.monthIndex) {
+            <div class="unified-mobile-card schedule-mob-card" [class.is-paid-card]="entry.isPaid">
+              <div class="mob-card-header">
+                <div class="schedule-mob-id">
+                  <strong>Month #{{ entry.monthIndex }}</strong>
+                  <span class="schedule-mob-date">{{ entry.dateStr }}</span>
+                </div>
+                @if (entry.isPaid) {
+                  <span class="badge badge-success">✓ Paid</span>
+                } @else {
+                  <span class="badge">Upcoming</span>
+                }
+              </div>
+
+              <div class="mob-card-metrics tabular-nums">
+                <div class="sched-metric">
+                  <span class="sched-lbl">EMI</span>
+                  <strong class="sched-val">{{ entry.emi | currency:'INR':'symbol':'1.0-0' }}</strong>
+                </div>
+                <div class="sched-metric">
+                  <span class="sched-lbl">Principal</span>
+                  <strong class="sched-val text-blue">{{ entry.principal | currency:'INR':'symbol':'1.0-0' }}</strong>
+                </div>
+                <div class="sched-metric">
+                  <span class="sched-lbl">Interest</span>
+                  <strong class="sched-val text-amber">{{ entry.interest | currency:'INR':'symbol':'1.0-0' }}</strong>
+                </div>
+              </div>
+
+              <div class="mob-card-footer tabular-nums">
+                <span class="sched-bal">Beg: {{ entry.beginningBalance | currency:'INR':'symbol':'1.0-0' }}</span>
+                <span class="sched-bal">End: <strong>{{ entry.endingBalance | currency:'INR':'symbol':'1.0-0' }}</strong></span>
+              </div>
+            </div>
+          }
         </div>
       </div>
 

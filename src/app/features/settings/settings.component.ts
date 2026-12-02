@@ -19,7 +19,13 @@ import { BiometricService } from '../../services/biometric.service';
 import { DeviceSessionService } from '../../services/device-session.service';
 import { ReportExportService } from '../../services/report-export.service';
 import { ImportDataComponent } from './import-data/import-data.component';
-import { CustomSelectDirective } from '../../shared/directives/custom-select.directive';
+import {
+    PageControlBarComponent,
+    HeroSummaryCardComponent,
+    HeroMetricItem,
+    HeroMetricTone,
+    CustomSelectDirective,
+} from '../../shared/ui';
 import { AssetType, TransactionType, getAssetAppSource } from '../../models/finance.models';
 import { McpAuthService } from '../../services/mcp-auth.service';
 import { SplashScreenService } from '../../services/splash-screen.service';
@@ -33,7 +39,15 @@ export type DatePreset = 'this_month' | 'last_month' | 'last_3_months' | 'curren
 @Component({
     selector: 'app-settings',
     standalone: true,
-    imports: [CommonModule, ImportDataComponent, RouterLink, FormsModule, CustomSelectDirective],
+    imports: [
+        CommonModule,
+        ImportDataComponent,
+        RouterLink,
+        FormsModule,
+        CustomSelectDirective,
+        PageControlBarComponent,
+        HeroSummaryCardComponent,
+    ],
     templateUrl: './settings.component.html',
     styleUrl: './settings.component.scss',
 })
@@ -832,6 +846,42 @@ export class SettingsComponent implements OnInit {
             totalSell,
             netSavings,
             count: filtered.length
+        };
+    });
+
+    reportsHeroSummary = computed(() => {
+        const tx = this.transactionsReport();
+        const pf = this.portfolioSummary();
+        const netTone: HeroMetricTone = tx.netSavings >= 0 ? 'positive' : 'negative';
+        const metrics: HeroMetricItem[] = [
+            {
+                label: 'Period Inflows (Income)',
+                value: `+${this.formatCurrency(tx.totalIncome)}`,
+                tone: 'positive',
+            },
+            {
+                label: 'Period Outflows (Expenses)',
+                value: `-${this.formatCurrency(tx.totalExpense)}`,
+                tone: 'negative',
+            },
+            {
+                label: 'Net Period Cashflow',
+                value: `${tx.netSavings >= 0 ? '+' : ''}${this.formatCurrency(tx.netSavings)}`,
+                tone: netTone,
+            },
+            {
+                label: 'Current Portfolio Net Worth',
+                value: this.formatCurrency(pf.totalValue),
+                subValue: `${pf.assetCount} holdings`,
+                tone: 'teal',
+            },
+        ];
+
+        return {
+            mainAmount: `${tx.netSavings >= 0 ? '+' : ''}${this.formatCurrency(tx.netSavings)}`,
+            mainTone: netTone,
+            count: `${tx.count} Entries`,
+            metrics,
         };
     });
 
