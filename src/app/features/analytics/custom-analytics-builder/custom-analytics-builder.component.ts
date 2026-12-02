@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, Output, inject, signal, computed, OnInit } from '@angular/core';
+import { Component, EventEmitter, HostListener, Input, Output, inject, signal, computed, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { 
@@ -11,7 +11,7 @@ import {
 } from '../../../models/finance.models';
 import { AnalyticsBuilderService } from '../../../services/analytics-builder.service';
 import { DynamicChartComponent } from '../../../shared/dynamic-chart/dynamic-chart.component';
-import { CustomSelectDirective } from '../../../shared/directives/custom-select.directive';
+import { CustomSelectDirective } from '../../../shared/ui';
 
 @Component({
     selector: 'app-custom-analytics-builder',
@@ -222,6 +222,11 @@ export class CustomAnalyticsBuilderComponent implements OnInit {
         if (this.validationError()) return;
         this.analyticsBuilder.saveConfig(this.config());
         this.close.emit();
+    }
+
+    @HostListener('document:keydown.escape')
+    onEscape(): void {
+        this.cancel();
     }
 
     cancel() {

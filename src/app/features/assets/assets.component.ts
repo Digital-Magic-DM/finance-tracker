@@ -1,5 +1,5 @@
-import { Component, inject, signal, computed, NgZone, ChangeDetectorRef, OnInit, HostListener, ChangeDetectionStrategy } from '@angular/core';
-import { CommonModule, CurrencyPipe, DecimalPipe } from '@angular/common';
+import { Component, inject, signal, computed, effect, viewChild, NgZone, ChangeDetectorRef, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { CommonModule, CurrencyPipe, DecimalPipe, formatNumber } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { AssetService } from '../../services/asset.service';
@@ -16,9 +16,28 @@ import { Asset, AssetType, ASSET_COLORS, getAssetAppSource } from '../../models/
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ImportDataComponent } from '../settings/import-data/import-data.component';
 import { LocationPickerComponent } from '../../shared/location-picker/location-picker.component';
-import { CustomSelectDirective } from '../../shared/directives/custom-select.directive';
-import { EmptyStateComponent } from '../../shared/empty-state/empty-state.component';
+import {
+    FloatingMenuTriggerDirective,
+    PageControlBarComponent,
+    HeroSummaryCardComponent,
+    HeroMetricItem,
+    CustomSelectDirective,
+    EmptyStateComponent,
+} from '../../shared/ui';
 import { SipService } from '../../services/sip.service';
+
+type AssetSortField =
+    | 'name'
+    | 'quantity'
+    | 'invested'
+    | 'value'
+    | 'gain'
+    | 'gainPct'
+    | 'dayGain'
+    | 'upcoming'
+    | 'received'
+    | 'interestRate'
+    | 'annualInterest';
 
 interface AssetGroup {
     type: string;
@@ -45,13 +64,16 @@ interface AssetGroup {
     selector: 'app-assets',
     standalone: true,
     imports: [
-        CommonModule, 
-        CurrencyPipe, 
-        DecimalPipe, 
-        FormsModule, 
-        ImportDataComponent, 
-        LocationPickerComponent, 
-        CustomSelectDirective, 
+        CommonModule,
+        CurrencyPipe,
+        DecimalPipe,
+        FormsModule,
+        ImportDataComponent,
+        LocationPickerComponent,
+        FloatingMenuTriggerDirective,
+        PageControlBarComponent,
+        HeroSummaryCardComponent,
+        CustomSelectDirective,
         EmptyStateComponent
     ],
     templateUrl: './assets.component.html',
@@ -79,7 +101,29 @@ export class AssetsComponent implements OnInit {
     mfSubTab = signal<'dashboard' | 'sips'>('dashboard');
     stockCategoryFilter = signal<'ALL' | 'STOCKS' | 'US_STOCKS' | 'BONDS'>('ALL');
     bondCategoryFilter = signal<'ALL' | 'BONDS' | 'FD' | 'BANK_CASH'>('ALL');
-    activeDropdownAssetId = signal<string | null>(null);
+
+    readonly stockSuggMenu = viewChild<FloatingMenuTriggerDirective>('stockSuggMenu');
+
+    constructor() {
+        effect(() => {
+            const suggestions = this.stockSuggestions();
+            const modalOpen = this.showModal();
+            const type = this.form().type;
+            const isStockSearchActive = modalOpen && (type === AssetType.Stock || type === AssetType.ETF);
+            const menu = this.stockSuggMenu();
+            if (!menu) return;
+
+            if (isStockSearchActive && suggestions.length > 0) {
+                if (!menu.isOpen()) {
+                    menu.open();
+                } else if (typeof requestAnimationFrame === 'function') {
+                    requestAnimationFrame(() => menu.reposition());
+                }
+            } else if (menu.isOpen()) {
+                menu.close();
+            }
+        });
+    }
 
     // Portfolio Analysis Modal (Images 5 & 6)
     showAnalysisModal = signal(false);
@@ -283,6 +327,130 @@ export class AssetsComponent implements OnInit {
         this.bankAndDepositAssets().reduce((sum, a) => sum + this.getAnnualInterest(a), 0)
     );
 
+    private formatNum(val: number, digits = '1.2-2'): string {
+        return formatNumber(Number.isFinite(val) ? val : 0, 'en-US', digits);
+    }
+
+    private formatSignedInr(val: number, digits = '1.2-2'): string {
+        const safe = Number.isFinite(val) ? val : 0;
+        return `${safe >= 0 ? '+' : '-'}₹${this.formatNum(Math.abs(safe), digits)}`;
+    }
+
+    private formatSignedPct(val: number): string {
+        const safe = Number.isFinite(val) ? val : 0;
+        return `${safe >= 0 ? '+' : ''}${this.formatNum(safe, '1.2-2')}%`;
+    }
+
+    stocksMainAmount = computed(() => `₹${this.formatNum(this.stocksCurrentVal(), '1.2-2')}`);
+
+    stocksHeroMetrics = computed<HeroMetricItem[]>(() => [
+        {
+            label: 'Invested value',
+            value: `₹${this.formatNum(this.stocksInvested(), '1.2-2')}`,
+        },
+        {
+            label: '1D returns',
+            value: this.formatSignedInr(this.stocks1DGain(), '1.2-2'),
+            subValue: `(${this.formatSignedPct(this.stocks1DGainPct())})`,
+            tone: this.stocks1DGain() >= 0 ? 'positive' : 'negative',
+        },
+        {
+            label: 'Total returns',
+            value: this.formatSignedInr(this.stocksTotalGain(), '1.2-2'),
+            subValue: `(${this.formatSignedPct(this.stocksTotalGainPct())})`,
+            tone: this.stocksTotalGain() >= 0 ? 'positive' : 'negative',
+        },
+    ]);
+
+    mfMainAmount = computed(() => `₹${this.formatNum(this.mfCurrentVal(), '1.2-2')}`);
+
+    mfHeroMetrics = computed<HeroMetricItem[]>(() => [
+        {
+            label: 'Invested value',
+            value: `₹${this.formatNum(this.mfInvested(), '1.2-2')}`,
+        },
+        {
+            label: '1D returns',
+            value: this.formatSignedInr(this.mf1DGain(), '1.2-2'),
+            subValue: `(${this.formatSignedPct(this.mf1DGainPct())})`,
+            tone: this.mf1DGain() >= 0 ? 'positive' : 'negative',
+        },
+        {
+            label: 'Total returns',
+            value: this.formatSignedInr(this.mfTotalGain(), '1.2-2'),
+            subValue: `(${this.formatSignedPct(this.mfTotalGainPct())})`,
+            tone: this.mfTotalGain() >= 0 ? 'positive' : 'negative',
+        },
+        {
+            label: 'XIRR',
+            value: `${this.formatNum(this.mfOverallXirr(), '1.2-2')}%`,
+            tone: 'teal',
+            maskable: false,
+        },
+    ]);
+
+    sipMainAmount = computed(() => `₹${this.formatNum(this.totalMonthlySipAmount(), '1.0-0')}`);
+
+    isBankCashSummary = computed(
+        () => this.bondCategoryFilter() === 'BANK_CASH' || (this.onlyBondsAssets().length === 0 && this.bankAndDepositAssets().length > 0)
+    );
+
+    bondsMainAmount = computed(() => `₹${this.formatNum(this.bondsInvested(), '1.0-0')}`);
+
+    bondsHeroMetrics = computed<HeroMetricItem[]>(() => {
+        if (this.isBankCashSummary()) {
+            return [
+                {
+                    label: 'Savings & Cash',
+                    value: `₹${this.formatNum(this.bankSavingsTotal() + this.bankCashTotal(), '1.0-0')}`,
+                },
+                {
+                    label: 'Fixed Deposits',
+                    value: `₹${this.formatNum(this.fdTotal(), '1.0-0')}`,
+                },
+                {
+                    label: 'Est. Annual Interest',
+                    value: `+₹${this.formatNum(this.bankAnnualInterest(), '1.0-0')}`,
+                    subValue: '/ yr',
+                    tone: 'teal',
+                },
+            ];
+        }
+        return [
+            {
+                label: 'Received',
+                value: `₹${this.formatNum(this.bondsReceived(), '1.0-0')}`,
+                dashedUnderline: true,
+            },
+            {
+                label: 'Upcoming',
+                value: `₹${this.formatNum(this.bondsUpcoming(), '1.0-0')}`,
+                dashedUnderline: true,
+            },
+            {
+                label: 'Total maturity',
+                value: `₹${this.formatNum(this.bondsMaturity(), '1.0-0')}`,
+                tone: 'teal',
+            },
+        ];
+    });
+
+    getBondUpcomingInterest(asset: Asset): number {
+        return asset.buyPrice * asset.quantity * ((asset.interestRate || 7.5) / 100) * (this.calculateTenureMonths(asset.maturityDate) / 12);
+    }
+
+    getBondReceivedInterest(asset: Asset): number {
+        return asset.buyPrice * asset.quantity * ((asset.interestRate || 7.5) / 100) * 0.25;
+    }
+
+    getBondMaturityValue(asset: Asset): number {
+        return asset.buyPrice * asset.quantity * (1 + ((asset.interestRate || 7.5) / 100) * (this.calculateTenureMonths(asset.maturityDate) / 12));
+    }
+
+    getFdMaturityValue(asset: Asset): number {
+        return asset.buyPrice * asset.quantity * (1 + (this.getBankRate(asset) / 100) * (this.calculateTenureMonths(asset.maturityDate) / 12));
+    }
+
     getBankRate(asset: Asset): number {
         if (asset.type === AssetType.Cash) return 0;
         if (asset.interestRate !== undefined && asset.interestRate !== null) return asset.interestRate;
@@ -369,12 +537,8 @@ export class AssetsComponent implements OnInit {
         return { day, month };
     }
 
-    toggleActionDropdown(assetId: string, event?: Event) {
-        if (event) event.stopPropagation();
-        this.activeDropdownAssetId.update(curr => curr === assetId ? null : assetId);
-    }
-
     openAnalysisModal() {
+        FloatingMenuTriggerDirective.closeAll();
         this.router.navigate(['/app/assets/analysis'], {
             queryParams: { tab: this.mainAssetTab() }
         });
@@ -390,7 +554,7 @@ export class AssetsComponent implements OnInit {
 
     setMainAssetTab(tab: 'stocks' | 'mutual_funds' | 'bonds') {
         this.mainAssetTab.set(tab);
-        this.activeDropdownAssetId.set(null);
+        FloatingMenuTriggerDirective.closeAll();
     }
 
     setMfSubTab(sub: 'dashboard' | 'sips') {
@@ -493,19 +657,6 @@ export class AssetsComponent implements OnInit {
     assetTypes = Object.values(AssetType);
     AssetType = AssetType;
 
-    showAddDropdown = signal(false);
-
-    toggleAddDropdown(event?: Event) {
-        if (event) event.stopPropagation();
-        this.showAddDropdown.update(v => !v);
-    }
-
-    @HostListener('document:click')
-    closeAddDropdown() {
-        this.showAddDropdown.set(false);
-        this.activeDropdownAssetId.set(null);
-    }
-
     // Top horizontal tabs & filters
     selectedCategory = signal<string>('Overview');
     subFilter = signal<'all' | 'investments' | 'gainers' | 'losers'>('all');
@@ -513,11 +664,11 @@ export class AssetsComponent implements OnInit {
     hideAmounts = signal<boolean>(localStorage.getItem('hideAssetAmounts') === 'true');
     appFilter = signal<string>('All');
 
-    // Sorting state: 'value' | 'invested' | 'gain' | 'gainPct' | 'name' | 'quantity' | 'dayGain'
-    sortField = signal<'name' | 'quantity' | 'invested' | 'value' | 'gain' | 'gainPct' | 'dayGain'>('value');
+    // Sorting state across Stocks, MF, Bonds, and Bank/FD tables
+    sortField = signal<AssetSortField>('value');
     sortDirection = signal<'asc' | 'desc'>('desc');
 
-    toggleSort(field: 'name' | 'quantity' | 'invested' | 'value' | 'gain' | 'gainPct' | 'dayGain') {
+    toggleSort(field: AssetSortField) {
         if (this.sortField() === field) {
             this.sortDirection.update((d) => (d === 'asc' ? 'desc' : 'asc'));
         } else {
@@ -526,7 +677,7 @@ export class AssetsComponent implements OnInit {
         }
     }
 
-    setSortField(field: 'name' | 'quantity' | 'invested' | 'value' | 'gain' | 'gainPct' | 'dayGain') {
+    setSortField(field: AssetSortField) {
         this.sortField.set(field);
     }
 
@@ -534,7 +685,7 @@ export class AssetsComponent implements OnInit {
         this.sortDirection.update((d) => (d === 'asc' ? 'desc' : 'asc'));
     }
 
-    getSortIcon(field: 'name' | 'quantity' | 'invested' | 'value' | 'gain' | 'gainPct' | 'dayGain'): string {
+    getSortIcon(field: AssetSortField): string {
         if (this.sortField() !== field) return 'unfold_more';
         return this.sortDirection() === 'asc' ? 'arrow_upward' : 'arrow_downward';
     }
@@ -547,7 +698,7 @@ export class AssetsComponent implements OnInit {
             let diff = 0;
             switch (field) {
                 case 'name':
-                    diff = (a.name || '').localeCompare(b.name || '');
+                    diff = this.getDisplayCompanyName(a).localeCompare(this.getDisplayCompanyName(b));
                     break;
                 case 'quantity':
                     diff = (a.quantity || 0) - (b.quantity || 0);
@@ -578,6 +729,22 @@ export class AssetsComponent implements OnInit {
                     const dayA = this.getAssetDayGain(a) * this.getFxRate(a);
                     const dayB = this.getAssetDayGain(b) * this.getFxRate(b);
                     diff = dayA - dayB;
+                    break;
+                }
+                case 'upcoming': {
+                    diff = this.getBondUpcomingInterest(a) - this.getBondUpcomingInterest(b);
+                    break;
+                }
+                case 'received': {
+                    diff = this.getBondReceivedInterest(a) - this.getBondReceivedInterest(b);
+                    break;
+                }
+                case 'interestRate': {
+                    diff = this.getBankRate(a) - this.getBankRate(b);
+                    break;
+                }
+                case 'annualInterest': {
+                    diff = this.getAnnualInterest(a) - this.getAnnualInterest(b);
                     break;
                 }
             }
@@ -638,6 +805,12 @@ export class AssetsComponent implements OnInit {
         }
     }
 
+    onStockSearchFocus(menu?: FloatingMenuTriggerDirective) {
+        if (menu && this.stockSuggestions().length > 0 && !menu.isOpen()) {
+            menu.open();
+        }
+    }
+
     onSelectStock(item: any) {
         // Remove the suffix for better display name if needed, or keep it
         this.updateForm('symbol', item.symbol);
@@ -646,6 +819,7 @@ export class AssetsComponent implements OnInit {
             this.updateForm('name', item.symbol.split('.')[0]);
         }
         this.stockSearchQuery.set('');
+        this.stockSuggMenu()?.close();
     }
 
     form = signal<Omit<Asset, 'id'>>({
@@ -1491,7 +1665,13 @@ export class AssetsComponent implements OnInit {
     }
 
     selectAll() {
-        const visibleIds = this.filteredAssets().filter(a => a.id).map(a => a.id!);
+        const visibleList =
+            this.mainAssetTab() === 'stocks'
+                ? this.growwStocksAssets()
+                : this.mainAssetTab() === 'mutual_funds'
+                    ? this.growwMfAssets()
+                    : this.growwBondsAssets();
+        const visibleIds = visibleList.filter(a => a.id).map(a => a.id!);
         this.selectedIds.set(new Set(visibleIds));
     }
 
@@ -1582,30 +1762,24 @@ export class AssetsComponent implements OnInit {
 
     // ─── CRUD ────────────────────────────────────
     openAdd(type?: AssetType, currency?: string) {
+        FloatingMenuTriggerDirective.closeAll();
         this.editingId.set(null);
         this.showCustomApp.set(false);
-        this.showAddDropdown.set(false);
+        this.stockSearchQuery.set('');
         let selectedType = type;
         if (!selectedType) {
-            const catMap: Record<string, AssetType> = {
-                'Indian Stocks': AssetType.Stock,
-                'US Stocks': AssetType.USStock,
-                'Mutual Funds': AssetType.MutualFund,
-                'Fixed Deposits': AssetType.FixedDeposit,
-                'Bonds': AssetType.Bond,
-                'ETFs': AssetType.ETF,
-                'Gold': AssetType.Gold,
-                'Crypto': AssetType.Crypto,
-                'Real Estate': AssetType.RealEstate,
-                'Cash': AssetType.Cash,
-                'Savings Account': AssetType.SavingsAccount,
-                'Other': AssetType.Other,
-            };
-            const currentCat = this.selectedCategory();
-            if (currentCat && catMap[currentCat]) {
-                selectedType = catMap[currentCat];
-            } else if (this.isViewingUS()) {
+            const tab = this.mainAssetTab();
+            if (tab === 'mutual_funds') {
+                selectedType = AssetType.MutualFund;
+            } else if (tab === 'bonds') {
+                const bCat = this.bondCategoryFilter();
+                selectedType = bCat === 'FD'
+                    ? AssetType.FixedDeposit
+                    : (bCat === 'BANK_CASH' ? AssetType.SavingsAccount : AssetType.Bond);
+            } else if (this.stockCategoryFilter() === 'US_STOCKS') {
                 selectedType = AssetType.USStock;
+            } else if (this.stockCategoryFilter() === 'BONDS') {
+                selectedType = AssetType.Gold;
             } else {
                 selectedType = AssetType.Stock;
             }
@@ -1666,6 +1840,8 @@ export class AssetsComponent implements OnInit {
     }
 
     openEdit(a: Asset) {
+        FloatingMenuTriggerDirective.closeAll();
+        this.stockSearchQuery.set('');
         this.editingId.set(a.id!);
         const isUS = this.isUSAsset(a);
         const source = this.getAssetApp(a);
@@ -1691,7 +1867,11 @@ export class AssetsComponent implements OnInit {
         this.showModal.set(true);
     }
 
-    closeModal() { this.showModal.set(false); }
+    closeModal() {
+        FloatingMenuTriggerDirective.closeAll();
+        this.stockSearchQuery.set('');
+        this.showModal.set(false);
+    }
 
     updateCashOrSavingsBalance(val: number) {
         const num = isNaN(val) ? 0 : val;

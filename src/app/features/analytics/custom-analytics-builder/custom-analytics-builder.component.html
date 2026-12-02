@@ -1,14 +1,15 @@
-<div class="builder-modal">
+<div class="modal-overlay builder-modal-overlay" (click)="cancel()">
+  <div class="modal builder-modal" (click)="$event.stopPropagation()">
     <div class="builder-content">
-        <div class="card-header">
-            <div>
-                <h3>{{ editConfig ? 'Edit Custom Analytics' : 'Create Custom Analytics' }}</h3>
-                <p class="subtitle">Customize metrics, dimensions, chart styles, and custom filter rules.</p>
-            </div>
-            <button class="btn btn-ghost btn-close" (click)="cancel()">
-                <span class="material-icons">close</span>
-            </button>
+      <div class="card-header">
+        <div class="header-title-wrap">
+          <h3>{{ editConfig ? 'Edit Custom Analytics' : 'Create Custom Analytics' }}</h3>
+          <p class="subtitle">Customize metrics, dimensions, chart styles, and custom filter rules.</p>
         </div>
+        <button type="button" class="btn-icon btn-close" (click)="cancel()" title="Close">
+          <span class="material-icons">close</span>
+        </button>
+      </div>
 
         <!-- Quick Starter Templates (when creating new) -->
         @if (!editConfig) {
@@ -264,10 +265,10 @@
             <div class="preview-section">
                 <div class="preview-header">
                     <h4>
-                        <span class="material-icons" style="color: var(--accent-success-blend); font-size: 18px;">visibility</span>
+                        <span class="material-icons preview-eye-icon">visibility</span>
                         Live Interactive Preview
                     </h4>
-                    <span class="badge badge-primary">{{ config().displayType === 'widget' ? 'KPI Widget' : (config().chartType | uppercase) }}</span>
+                    <span class="badge badge-primary">{{ config().displayType === 'widget' ? 'KPI Widget' : config().chartType }}</span>
                 </div>
 
                 @if (validationError()) {
@@ -278,7 +279,7 @@
                 } @else if (previewData(); as data) {
                     <div class="preview-chart-box">
                         @if (config().displayType === 'widget') {
-                            <div class="widget-preview card stat-card">
+                            <div class="widget-preview">
                                 <p class="stat-label">{{ config().title }}</p>
                                 <div class="stat-value">
                                     @if (config().metric === 'Count') {
@@ -309,11 +310,12 @@
         </div>
 
         <div class="builder-actions">
-            <button class="btn btn-ghost" (click)="cancel()">Cancel</button>
-            <button class="btn btn-primary" [disabled]="validationError() !== null" (click)="save()">
+            <button type="button" class="btn btn-ghost" (click)="cancel()">Cancel</button>
+            <button type="button" class="btn btn-emerald" [disabled]="validationError() !== null" (click)="save()">
                 <span class="material-icons" style="font-size: 16px;">save</span>
                 {{ editConfig ? 'Update Analytics' : 'Save & Pin to Dashboard' }}
             </button>
         </div>
     </div>
+  </div>
 </div>
