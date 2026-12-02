@@ -367,8 +367,8 @@
           <!-- Card Top Header -->
           <div class="loan-card-header">
             <div class="header-identity">
-              <div class="category-icon-box" [style.color]="LOAN_CONFIG[loan.loanType].color" [style.background]="LOAN_CONFIG[loan.loanType].color + '18'">
-                <span class="material-icons">{{ LOAN_CONFIG[loan.loanType].icon }}</span>
+              <div class="category-icon-box" [style.color]="getLoanConfig(loan.loanType).color" [style.background]="getLoanConfig(loan.loanType).color + '18'">
+                <span class="material-icons">{{ getLoanConfig(loan.loanType).icon }}</span>
               </div>
               <div class="identity-text">
                 <h3 class="loan-title" [title]="loan.name">{{ loan.name }}</h3>
@@ -415,7 +415,7 @@
               <span class="pct-text tabular-nums">{{ getProgressPct(loan) }}%</span>
             </div>
             <div class="progress-track">
-              <div class="progress-fill" [style.width.%]="getProgressPct(loan)" [style.background]="loan.status === 'Closed' ? '#00d09c' : LOAN_CONFIG[loan.loanType].color"></div>
+              <div class="progress-fill" [style.width.%]="getProgressPct(loan)" [style.background]="loan.status === 'Closed' ? '#00d09c' : getLoanConfig(loan.loanType).color"></div>
             </div>
           </div>
 

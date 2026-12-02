@@ -628,6 +628,10 @@ export class EmiComponent {
     };
   });
 
+  getLoanConfig(loanType: LoanCategory) {
+    return LOAN_TYPE_CONFIG[loanType] ?? LOAN_TYPE_CONFIG['Personal'];
+  }
+
   getAmortizationSchedule(loan: Loan): AmortizationScheduleEntry[] {
     return this.emiService.generateAmortizationSchedule(loan);
   }
