@@ -1,12 +1,18 @@
 <div class="assets-page">
-  <!-- Top Navigation & Actions Toolbar -->
-  <div class="assets-toolbar-row">
-    <!-- Primary Groww Segment Navigation (Stocks, Mutual Funds, Bonds) -->
-    <div class="groww-main-segments" role="tablist" aria-label="Asset Segments">
-      <button 
-        type="button" 
-        class="segment-tab-btn" 
-        [class.active]="mainAssetTab() === 'stocks'" 
+  <!-- Unified Page Control Bar: Segments + Search + Actions -->
+  <app-page-control-bar
+    [compact]="true"
+    [showSearch]="true"
+    searchPlaceholder="Search stocks, MFs, bonds..."
+    [searchQuery]="searchQuery()"
+    (searchQueryChange)="searchQuery.set($event)">
+
+    <!-- Primary Segment Navigation (Stocks, Mutual Funds, Bonds) -->
+    <div bar-left class="unified-pill-group assets-segments" role="tablist" aria-label="Asset Segments">
+      <button
+        type="button"
+        class="unified-pill-btn"
+        [class.active]="mainAssetTab() === 'stocks'"
         (click)="setMainAssetTab('stocks')"
         role="tab"
         [attr.aria-selected]="mainAssetTab() === 'stocks'">
@@ -15,10 +21,10 @@
         <span class="tab-badge">{{ growwStocksAssets().length }}</span>
       </button>
 
-      <button 
-        type="button" 
-        class="segment-tab-btn" 
-        [class.active]="mainAssetTab() === 'mutual_funds'" 
+      <button
+        type="button"
+        class="unified-pill-btn"
+        [class.active]="mainAssetTab() === 'mutual_funds'"
         (click)="setMainAssetTab('mutual_funds')"
         role="tab"
         [attr.aria-selected]="mainAssetTab() === 'mutual_funds'">
@@ -27,10 +33,10 @@
         <span class="tab-badge">{{ growwMfAssets().length }}</span>
       </button>
 
-      <button 
-        type="button" 
-        class="segment-tab-btn" 
-        [class.active]="mainAssetTab() === 'bonds'" 
+      <button
+        type="button"
+        class="unified-pill-btn"
+        [class.active]="mainAssetTab() === 'bonds'"
         (click)="setMainAssetTab('bonds')"
         role="tab"
         [attr.aria-selected]="mainAssetTab() === 'bonds'">
@@ -40,288 +46,242 @@
       </button>
     </div>
 
-    <!-- Search Box -->
-    <div class="search-box-wrap">
-      <span class="material-icons search-icon">search</span>
-      <input 
-        type="text" 
-        class="search-input" 
-        placeholder="Search stocks, MFs, bonds..." 
-        [ngModel]="searchQuery()" 
-        (ngModelChange)="searchQuery.set($event)" 
-      />
-      @if (searchQuery()) {
-        <button class="clear-search-btn" (click)="searchQuery.set('')" title="Clear">
-          <span class="material-icons">close</span>
-        </button>
-      }
-    </div>
-
-    <!-- Action Toolbar (Add Asset, Import, Export, Multi-Select) -->
-    <div class="toolbar-actions">
+    <!-- Action Toolbar (Select, Add Asset, Import, Export) -->
+    <div bar-actions class="assets-bar-actions">
       @if (selectMode()) {
         <span class="select-count">{{ selectedCount() }} selected</span>
-        <button class="btn btn-ghost btn-sm" (click)="selectAll()">Select All</button>
-        <button class="btn btn-ghost btn-sm" (click)="deselectAll()" [disabled]="selectedCount() === 0">Deselect</button>
-        <button class="btn btn-danger btn-sm" [disabled]="selectedCount() === 0 || deleting()" (click)="deleteSelected()">
+        <button type="button" class="btn btn-ghost btn-sm" (click)="selectAll()">Select All</button>
+        <button type="button" class="btn btn-ghost btn-sm" (click)="deselectAll()" [disabled]="selectedCount() === 0">Deselect</button>
+        <button type="button" class="btn btn-danger btn-sm" [disabled]="selectedCount() === 0 || deleting()" (click)="deleteSelected()">
           <span class="material-icons sm-icon">delete</span>
           {{ deleting() ? 'Deleting...' : 'Delete (' + selectedCount() + ')' }}
         </button>
-        <button class="btn btn-ghost btn-sm" (click)="toggleSelectMode()">Cancel</button>
+        <button type="button" class="btn btn-ghost btn-sm" (click)="toggleSelectMode()">Cancel</button>
       } @else {
         @if (assets().length > 0) {
-          <button class="btn btn-ghost btn-sm action-tool-btn" (click)="toggleSelectMode()" title="Select holdings (multi-select to delete)">
+          <button type="button" class="action-tool-btn" (click)="toggleSelectMode()" title="Select holdings (multi-select to delete)">
             <span class="material-icons sm-icon">checklist</span>
             <span class="btn-text">Select</span>
           </button>
         }
 
-        <!-- Combined Add Asset Button + Dropdown -->
-        <div class="add-asset-split-group" (click)="$event.stopPropagation()">
-          <button class="btn btn-primary btn-sm add-main-btn" id="add-asset-btn" (click)="openAdd()" title="Add Asset (+)">
+        <!-- Combined Add Asset Button + Portaled Floating Dropdown -->
+        <div class="add-asset-split-group">
+          <button type="button" class="btn-emerald add-main-btn" id="add-asset-btn" (click)="openAdd()" title="Add Asset (+)">
             <span class="plus-icon">+</span>
             <span class="btn-text">Add Asset</span>
           </button>
-          <button class="btn btn-primary btn-sm add-dropdown-toggle" (click)="toggleAddDropdown($event)" title="Add specific holding type">
+          <button
+            type="button"
+            class="btn-emerald add-dropdown-toggle"
+            [appFloatingMenu]="addAssetMenuTpl"
+            menuPlacement="bottom-end"
+            [closeOnMenuClick]="true"
+            #addMenu="appFloatingMenu"
+            [class.is-open]="addMenu.isOpen()"
+            aria-label="Add specific holding type"
+            title="Add specific holding type">
             <span class="material-icons caret-icon">arrow_drop_down</span>
           </button>
-
-          @if (showAddDropdown()) {
-            <div class="add-asset-dropdown-menu">
-              <div class="dropdown-header">Add New Holding</div>
-              <button class="dropdown-item" (click)="openAdd(AssetType.Stock, 'INR')">
-                <span class="material-icons item-icon">show_chart</span>
-                <span class="item-label">Indian Stock</span>
-              </button>
-              <button class="dropdown-item" (click)="openAdd(AssetType.USStock, 'USD')">
-                <span class="material-icons item-icon">language</span>
-                <span class="item-label">US Stock ($)</span>
-              </button>
-              <button class="dropdown-item" (click)="openAdd(AssetType.MutualFund, 'INR')">
-                <span class="material-icons item-icon">pie_chart</span>
-                <span class="item-label">Mutual Fund</span>
-              </button>
-              <button class="dropdown-item" (click)="openAdd(AssetType.FixedDeposit, 'INR')">
-                <span class="material-icons item-icon">savings</span>
-                <span class="item-label">Fixed Deposit (FD)</span>
-              </button>
-              <button class="dropdown-item" (click)="openAdd(AssetType.Bond, 'INR')">
-                <span class="material-icons item-icon">receipt_long</span>
-                <span class="item-label">Corporate &amp; Govt Bonds</span>
-              </button>
-              <button class="dropdown-item" (click)="openAdd(AssetType.ETF, 'INR')">
-                <span class="material-icons item-icon">trending_up</span>
-                <span class="item-label">ETF</span>
-              </button>
-              <button class="dropdown-item" (click)="openAdd(AssetType.SavingsAccount, 'INR')">
-                <span class="material-icons item-icon">account_balance</span>
-                <span class="item-label">Savings Account (Bank)</span>
-              </button>
-              <button class="dropdown-item" (click)="openAdd(AssetType.Cash, 'INR')">
-                <span class="material-icons item-icon">payments</span>
-                <span class="item-label">Physical Cash (In Hand)</span>
-              </button>
-              <button class="dropdown-item" (click)="openAdd(AssetType.Gold, 'INR')">
-                <span class="material-icons item-icon">star</span>
-                <span class="item-label">Gold / SGB</span>
-              </button>
-              <button class="dropdown-item" (click)="openAdd(AssetType.Crypto, 'USD')">
-                <span class="material-icons item-icon">currency_bitcoin</span>
-                <span class="item-label">Crypto ($)</span>
-              </button>
-              <button class="dropdown-item" (click)="openAdd(AssetType.Other, 'INR')">
-                <span class="material-icons item-icon">category</span>
-                <span class="item-label">Other Asset</span>
-              </button>
-            </div>
-          }
         </div>
 
-        <!-- Import Button -->
-        <button class="btn btn-ghost btn-sm action-tool-btn" (click)="showImport.set(true)" title="Import portfolio from Groww, INDmoney, or CDSL/NSDL CAS">
+        <button type="button" class="action-tool-btn" (click)="showImport.set(true)" title="Import portfolio from Groww, INDmoney, or CDSL/NSDL CAS">
           <span class="material-icons sm-icon">post_add</span>
           <span class="btn-text">Import</span>
         </button>
 
-        <!-- Export Button -->
-        <button class="btn btn-ghost btn-sm action-tool-btn" (click)="exportPortfolio()" title="Export portfolio to CSV">
+        <button type="button" class="action-tool-btn" (click)="exportPortfolio()" title="Export portfolio to CSV">
           <span class="material-icons sm-icon">arrow_upward</span>
           <span class="btn-text">Export</span>
         </button>
       }
     </div>
-  </div>
+  </app-page-control-bar>
 
-
+  <ng-template #addAssetMenuTpl let-close="close">
+    <div class="floating-menu-panel add-asset-floating-menu">
+      <div class="floating-menu-header">Add New Holding</div>
+      <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openAdd(AssetType.Stock, 'INR'); close()">
+        <span class="material-icons item-icon">show_chart</span>
+        <span>Indian Stock</span>
+      </button>
+      <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openAdd(AssetType.USStock, 'USD'); close()">
+        <span class="material-icons item-icon">language</span>
+        <span>US Stock ($)</span>
+      </button>
+      <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openAdd(AssetType.MutualFund, 'INR'); close()">
+        <span class="material-icons item-icon">pie_chart</span>
+        <span>Mutual Fund</span>
+      </button>
+      <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openAdd(AssetType.FixedDeposit, 'INR'); close()">
+        <span class="material-icons item-icon">savings</span>
+        <span>Fixed Deposit (FD)</span>
+      </button>
+      <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openAdd(AssetType.Bond, 'INR'); close()">
+        <span class="material-icons item-icon">receipt_long</span>
+        <span>Corporate &amp; Govt Bonds</span>
+      </button>
+      <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openAdd(AssetType.ETF, 'INR'); close()">
+        <span class="material-icons item-icon">trending_up</span>
+        <span>ETF</span>
+      </button>
+      <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openAdd(AssetType.SavingsAccount, 'INR'); close()">
+        <span class="material-icons item-icon">account_balance</span>
+        <span>Savings Account (Bank)</span>
+      </button>
+      <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openAdd(AssetType.Cash, 'INR'); close()">
+        <span class="material-icons item-icon">payments</span>
+        <span>Physical Cash (In Hand)</span>
+      </button>
+      <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openAdd(AssetType.Gold, 'INR'); close()">
+        <span class="material-icons item-icon">star</span>
+        <span>Gold / SGB</span>
+      </button>
+      <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openAdd(AssetType.Crypto, 'USD'); close()">
+        <span class="material-icons item-icon">currency_bitcoin</span>
+        <span>Crypto ($)</span>
+      </button>
+      <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openAdd(AssetType.Other, 'INR'); close()">
+        <span class="material-icons item-icon">category</span>
+        <span>Other Asset</span>
+      </button>
+    </div>
+  </ng-template>
 
   <!-- Segment Sub-Navigation / Filters Strip -->
   <div class="segment-subnav-strip">
-    <!-- When Stocks is active: Show STOCKS, US STOCKS, BONDS pill filters (Image 1) -->
     @if (mainAssetTab() === 'stocks') {
       <div class="pill-filter-group">
-        <button 
+        <button
           type="button"
-          class="groww-pill-btn" 
-          [class.active]="stockCategoryFilter() === 'ALL'" 
+          class="groww-pill-btn"
+          [class.active]="stockCategoryFilter() === 'ALL'"
           (click)="setStockCategoryFilter('ALL')">
-          ALL
+          All
         </button>
-        <button 
+        <button
           type="button"
-          class="groww-pill-btn" 
-          [class.active]="stockCategoryFilter() === 'STOCKS'" 
+          class="groww-pill-btn"
+          [class.active]="stockCategoryFilter() === 'STOCKS'"
           (click)="setStockCategoryFilter('STOCKS')">
-          STOCKS
+          Stocks
         </button>
-        <button 
+        <button
           type="button"
-          class="groww-pill-btn" 
-          [class.active]="stockCategoryFilter() === 'US_STOCKS'" 
+          class="groww-pill-btn"
+          [class.active]="stockCategoryFilter() === 'US_STOCKS'"
           (click)="setStockCategoryFilter('US_STOCKS')">
-          US STOCKS
+          US Stocks
         </button>
-        <button 
+        <button
           type="button"
-          class="groww-pill-btn" 
-          [class.active]="stockCategoryFilter() === 'BONDS'" 
+          class="groww-pill-btn"
+          [class.active]="stockCategoryFilter() === 'BONDS'"
           (click)="setStockCategoryFilter('BONDS')">
-          GOLD / SGB
+          Gold / SGB
         </button>
       </div>
 
       <div class="sub-filter-gainers-group">
-        <button class="filter-pill-sm" [class.active]="subFilter() === 'all'" (click)="subFilter.set('all')">All</button>
-        <button class="filter-pill-sm" [class.active]="subFilter() === 'gainers'" (click)="subFilter.set('gainers')">Gainers</button>
-        <button class="filter-pill-sm" [class.active]="subFilter() === 'losers'" (click)="subFilter.set('losers')">Losers</button>
+        <button type="button" class="filter-pill-sm" [class.active]="subFilter() === 'all'" (click)="subFilter.set('all')">All</button>
+        <button type="button" class="filter-pill-sm" [class.active]="subFilter() === 'gainers'" (click)="subFilter.set('gainers')">Gainers</button>
+        <button type="button" class="filter-pill-sm" [class.active]="subFilter() === 'losers'" (click)="subFilter.set('losers')">Losers</button>
       </div>
     }
 
-    <!-- When Mutual Funds is active: Show Explore, Dashboard, SIPs, Watchlist tabs (Image 3 & 4) -->
     @if (mainAssetTab() === 'mutual_funds') {
       <div class="mf-subnav-tabs">
-        <button 
-          type="button" 
-          class="mf-subnav-btn" 
-          [class.active]="mfSubTab() === 'dashboard'" 
+        <button
+          type="button"
+          class="mf-subnav-btn"
+          [class.active]="mfSubTab() === 'dashboard'"
           (click)="setMfSubTab('dashboard')">
           Dashboard
         </button>
-        <button 
-          type="button" 
-          class="mf-subnav-btn" 
-          [class.active]="mfSubTab() === 'sips'" 
+        <button
+          type="button"
+          class="mf-subnav-btn"
+          [class.active]="mfSubTab() === 'sips'"
           (click)="setMfSubTab('sips')">
           SIPs ({{ activeSipsList().length }})
         </button>
       </div>
     }
 
-    <!-- When Bonds is active: Show interactive category filter pills -->
     @if (mainAssetTab() === 'bonds') {
       <div class="pill-filter-group">
-        <button 
-          type="button" 
-          class="groww-pill-btn" 
-          [class.active]="bondCategoryFilter() === 'ALL'" 
+        <button
+          type="button"
+          class="groww-pill-btn"
+          [class.active]="bondCategoryFilter() === 'ALL'"
           (click)="setBondCategoryFilter('ALL')">
-          ALL
+          All
         </button>
-        <button 
-          type="button" 
-          class="groww-pill-btn" 
-          [class.active]="bondCategoryFilter() === 'BONDS'" 
+        <button
+          type="button"
+          class="groww-pill-btn"
+          [class.active]="bondCategoryFilter() === 'BONDS'"
           (click)="setBondCategoryFilter('BONDS')">
-          BONDS
+          Bonds
         </button>
-        <button 
-          type="button" 
-          class="groww-pill-btn" 
-          [class.active]="bondCategoryFilter() === 'FD'" 
+        <button
+          type="button"
+          class="groww-pill-btn"
+          [class.active]="bondCategoryFilter() === 'FD'"
           (click)="setBondCategoryFilter('FD')">
-          FIXED DEPOSITS
+          Fixed Deposits
         </button>
-        <button 
-          type="button" 
-          class="groww-pill-btn" 
-          [class.active]="bondCategoryFilter() === 'BANK_CASH'" 
+        <button
+          type="button"
+          class="groww-pill-btn"
+          [class.active]="bondCategoryFilter() === 'BANK_CASH'"
           (click)="setBondCategoryFilter('BANK_CASH')">
-          BANK &amp; CASH
+          Bank &amp; Cash
         </button>
       </div>
     }
   </div>
 
   <!-- ═════════════════════════════════════════════════════════════════ -->
-  <!-- 1. STOCKS & EQUITY VIEW (Images 1 & Reference)                   -->
+  <!-- 1. STOCKS & EQUITY VIEW                                           -->
   <!-- ═════════════════════════════════════════════════════════════════ -->
   @if (mainAssetTab() === 'stocks') {
-    <!-- Groww Hero Summary Card for Stocks (Image 1) -->
-    <div class="groww-hero-card">
-      <div class="groww-hero-top-row">
-        <div class="hero-title-box">
-          <span class="hero-label">HOLDINGS ({{ growwStocksAssets().length }})</span>
-          <h1 class="hero-main-amount">
-            ₹{{ hideAmounts() ? '••••••' : (stocksCurrentVal() | number:'1.2-2') }}
-          </h1>
-        </div>
-
-        <div class="hero-action-buttons">
-          <button class="btn-hero-analyse" (click)="openAnalysisModal()" title="View Portfolio Growth & Allocation Analysis">
-            <span class="material-icons analyse-icon">query_stats</span>
-            <span class="analyse-text">Analyse</span>
-          </button>
-          <button class="btn-hero-icon" (click)="toggleHideAmounts()" title="{{ hideAmounts() ? 'Show amounts' : 'Hide amounts' }}">
-            <span class="material-icons">{{ hideAmounts() ? 'visibility_off' : 'visibility' }}</span>
-          </button>
-          <button class="btn-hero-icon" (click)="refreshStocks(growwStocksAssets())" [disabled]="refreshingStocks()" title="Refresh Stock Prices">
-            <span class="material-icons" [class.spin]="refreshingStocks()">sync</span>
-          </button>
-        </div>
+    <app-hero-summary-card
+      label="Holdings"
+      [count]="growwStocksAssets().length"
+      [mainAmount]="stocksMainAmount()"
+      [metrics]="stocksHeroMetrics()"
+      [hideAmounts]="hideAmounts()"
+      (hideAmountsToggle)="toggleHideAmounts()">
+      <div hero-actions class="hero-action-buttons">
+        <button type="button" class="btn-hero-analyse" (click)="openAnalysisModal()" title="View Portfolio Growth & Allocation Analysis">
+          <span class="material-icons analyse-icon">query_stats</span>
+          <span class="analyse-text">Analyse</span>
+        </button>
+        <button type="button" class="btn-hero-icon" (click)="refreshStocks(growwStocksAssets())" [disabled]="refreshingStocks()" title="Refresh Stock Prices">
+          <span class="material-icons" [class.spin]="refreshingStocks()">sync</span>
+        </button>
       </div>
-
-      <div class="groww-hero-divider"></div>
-
-      <div class="groww-hero-bottom-row">
-        <div class="hero-stat-col">
-          <span class="stat-label">Invested value</span>
-          <span class="stat-value">₹{{ hideAmounts() ? '••••••' : (stocksInvested() | number:'1.2-2') }}</span>
-        </div>
-
-        <div class="hero-stat-col">
-          <span class="stat-label">1D returns</span>
-          <span class="stat-value" [class.positive]="stocks1DGain() >= 0" [class.negative]="stocks1DGain() < 0">
-            {{ stocks1DGain() >= 0 ? '+' : '' }}₹{{ hideAmounts() ? '•••' : (stocks1DGain() | number:'1.2-2') }} ({{ stocks1DGainPct() | number:'1.2-2' }}%)
-          </span>
-        </div>
-
-        <div class="hero-stat-col">
-          <span class="stat-label">Total returns</span>
-          <span class="stat-value" [class.positive]="stocksTotalGain() >= 0" [class.negative]="stocksTotalGain() < 0">
-            {{ stocksTotalGain() >= 0 ? '+' : '' }}₹{{ hideAmounts() ? '•••' : (stocksTotalGain() | number:'1.2-2') }} ({{ stocksTotalGainPct() | number:'1.2-2' }}%)
-          </span>
-        </div>
-      </div>
-    </div>
+    </app-hero-summary-card>
 
     <!-- Holdings Table (Desktop) / Mobile Cards -->
     @if (growwStocksAssets().length > 0) {
-      <!-- Desktop Grid Table (Strict Groww Layout with Exact Column Alignment) -->
-      <div class="groww-grid-table desktop-only">
-        <div class="stocks-grid-header">
-          <div class="col-head-company sortable-th" (click)="toggleSort('name')">
+      <div class="groww-grid-table unified-grid-table desktop-only">
+        <div class="stocks-grid-header unified-grid-header">
+          <div class="col-head-company sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'name'" (click)="toggleSort('name')">
             <span>Company</span>
             <span class="material-icons sort-caret">{{ getSortIcon('name') }}</span>
           </div>
           <div class="col-head-trend">Trend</div>
-          <div class="col-head-market sortable-th" (click)="toggleSort('dayGain')">
+          <div class="col-head-market sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'dayGain'" (click)="toggleSort('dayGain')">
             <span>Market price (1D%)</span>
             <span class="material-icons sort-caret">{{ getSortIcon('dayGain') }}</span>
           </div>
-          <div class="col-head-returns sortable-th" (click)="toggleSort('gain')">
+          <div class="col-head-returns sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'gain'" (click)="toggleSort('gain')">
             <span>Returns (%)</span>
             <span class="material-icons sort-caret">{{ getSortIcon('gain') }}</span>
           </div>
-          <div class="col-head-value sortable-th" (click)="toggleSort('value')">
+          <div class="col-head-value sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'value'" (click)="toggleSort('value')">
             <span>Current (Invested)</span>
             <span class="material-icons sort-caret">{{ getSortIcon('value') }}</span>
           </div>
@@ -329,8 +289,7 @@
         </div>
 
         @for (asset of growwStocksAssets(); track asset.id) {
-          <div class="stocks-grid-row" [class.selected]="selectMode() && isSelected(asset.id!)">
-            <!-- Company Name & Details -->
+          <div class="stocks-grid-row unified-grid-row" [class.selected]="selectMode() && isSelected(asset.id!)">
             <div class="col-cell-company">
               <div class="company-cell-flex">
                 @if (selectMode()) {
@@ -374,7 +333,6 @@
               </div>
             </div>
 
-            <!-- Trend Sparkline Column (Image 1 Dynamic Wave Curve) -->
             <div class="col-cell-trend">
               @let spark = getSparkline(asset);
               <div class="sparkline-container" aria-label="1D trend line">
@@ -385,7 +343,6 @@
               </div>
             </div>
 
-            <!-- Market Price & 1D Change -->
             <div class="col-cell-market">
               <div class="market-price-box">
                 @if (asset.currentPrice && asset.currentPrice > 0) {
@@ -399,7 +356,6 @@
               </div>
             </div>
 
-            <!-- Total Returns & % -->
             <div class="col-cell-returns">
               <div class="returns-box">
                 @if (asset.currentPrice && asset.currentPrice > 0) {
@@ -415,7 +371,6 @@
               </div>
             </div>
 
-            <!-- Current Value & Invested -->
             <div class="col-cell-value">
               <div class="current-inv-box">
                 <span class="current-val">
@@ -427,42 +382,57 @@
               </div>
             </div>
 
-            <!-- Row Actions (3 dots menu) -->
             <div class="col-cell-actions">
-              <div class="action-menu-wrap" (click)="$event.stopPropagation()">
-                <button class="btn-more-dots" (click)="toggleActionDropdown(asset.id!, $event)" title="Options">
+              <div class="action-menu-wrap">
+                <button
+                  type="button"
+                  class="btn-more-dots"
+                  [appFloatingMenu]="stockRowMenuTpl"
+                  [menuContext]="{ asset: asset }"
+                  menuPlacement="bottom-end"
+                  [closeOnMenuClick]="true"
+                  #rowMenu="appFloatingMenu"
+                  [class.is-open]="rowMenu.isOpen()"
+                  aria-label="Holding actions"
+                  title="Options">
                   <span class="material-icons">more_vert</span>
                 </button>
-
-                @if (activeDropdownAssetId() === asset.id) {
-                  <div class="action-dropdown-menu">
-                    <button class="dropdown-item" (click)="refreshSingleAsset(asset); activeDropdownAssetId.set(null)">
-                      <span class="material-icons">sync</span>
-                      <span>Refresh Price</span>
-                    </button>
-                    <button class="dropdown-item" (click)="openEdit(asset); activeDropdownAssetId.set(null)">
-                      <span class="material-icons">edit</span>
-                      <span>Edit Holding</span>
-                    </button>
-                    <button class="dropdown-item item-danger" (click)="delete(asset.id!); activeDropdownAssetId.set(null)">
-                      <span class="material-icons">delete</span>
-                      <span>Delete Holding</span>
-                    </button>
-                  </div>
-                }
               </div>
             </div>
           </div>
         }
       </div>
 
-      <!-- Mobile Responsive Holdings Cards (Mobile Only - Eliminates horizontal overflow) -->
+      <ng-template #stockRowMenuTpl let-asset="asset" let-close="close">
+        <div class="floating-menu-panel row-floating-menu">
+          <button type="button" class="floating-menu-item" data-floating-menu-close (click)="refreshSingleAsset(asset); close()">
+            <span class="material-icons">sync</span>
+            <span>Refresh Price</span>
+          </button>
+          <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openEdit(asset); close()">
+            <span class="material-icons">edit</span>
+            <span>Edit Holding</span>
+          </button>
+          <button type="button" class="floating-menu-item is-danger" data-floating-menu-close (click)="delete(asset.id!); close()">
+            <span class="material-icons">delete</span>
+            <span>Delete Holding</span>
+          </button>
+        </div>
+      </ng-template>
+
+      <!-- Mobile Responsive Holdings Cards -->
       <div class="groww-mobile-cards-list mobile-only">
         @for (asset of growwStocksAssets(); track asset.id) {
           <div class="groww-mobile-holding-card" [class.selected]="selectMode() && isSelected(asset.id!)">
-            <!-- Row 1: Logo + Symbol/Name on Left, Current Value on Right -->
             <div class="mob-card-header-row">
               <div class="mob-company-id">
+                @if (selectMode()) {
+                  <div class="select-checkbox" (click)="toggleAssetSelection(asset.id!)">
+                    <span class="material-icons">
+                      {{ isSelected(asset.id!) ? 'check_box' : 'check_box_outline_blank' }}
+                    </span>
+                  </div>
+                }
                 <div class="holding-logo-wrap sm" [class.has-image]="!!getCompanyLogo(asset)">
                   @if (getCompanyLogo(asset); as logoUrl) {
                     <img [src]="logoUrl" [alt]="asset.name" class="holding-logo-img" (error)="onLogoError(asset)" loading="lazy" />
@@ -489,7 +459,6 @@
               </div>
             </div>
 
-            <!-- Row 2: Trend & 1D Change on Left, Total Returns on Right -->
             <div class="mob-card-metrics-row">
               <div class="mob-trend-box">
                 @let spark = getSparkline(asset);
@@ -512,17 +481,16 @@
               </div>
             </div>
 
-            <!-- Row 3: Quick Action Bar -->
             <div class="mob-card-footer-row">
               <span class="mob-app-tag">{{ getAssetApp(asset) }}</span>
               <div class="mob-action-buttons">
-                <button class="mob-icon-btn" (click)="refreshSingleAsset(asset)" title="Refresh Price">
+                <button type="button" class="mob-icon-btn" (click)="refreshSingleAsset(asset)" title="Refresh Price">
                   <span class="material-icons" [class.spin]="refreshingAssetId().has(asset.id!)">sync</span>
                 </button>
-                <button class="mob-icon-btn" (click)="openEdit(asset)" title="Edit">
+                <button type="button" class="mob-icon-btn" (click)="openEdit(asset)" title="Edit">
                   <span class="material-icons">edit</span>
                 </button>
-                <button class="mob-icon-btn mob-btn-del" (click)="delete(asset.id!)" title="Delete">
+                <button type="button" class="mob-icon-btn mob-btn-del" (click)="delete(asset.id!)" title="Delete">
                   <span class="material-icons">delete</span>
                 </button>
               </div>
@@ -542,81 +510,46 @@
   }
 
   <!-- ═════════════════════════════════════════════════════════════════ -->
-  <!-- 2. MUTUAL FUNDS VIEW (Images 3 & 4 Reference)                     -->
+  <!-- 2. MUTUAL FUNDS VIEW                                              -->
   <!-- ═════════════════════════════════════════════════════════════════ -->
   @if (mainAssetTab() === 'mutual_funds') {
-    <!-- Sub-Tab: DASHBOARD (Image 3) -->
     @if (mfSubTab() === 'dashboard') {
-      <div class="groww-hero-card">
-        <div class="groww-hero-top-row">
-          <div class="hero-title-box">
-            <span class="hero-label">Current value</span>
-            <h1 class="hero-main-amount">
-              ₹{{ hideAmounts() ? '••••••' : (mfCurrentVal() | number:'1.2-2') }}
-            </h1>
-          </div>
-
-          <div class="hero-action-buttons">
-            <button class="btn-hero-analyse" (click)="openAnalysisModal()" title="View MF Portfolio Analysis">
-              <span class="material-icons analyse-icon">query_stats</span>
-              <span class="analyse-text">Analyse</span>
-            </button>
-            <button class="btn-hero-icon" (click)="toggleHideAmounts()" title="{{ hideAmounts() ? 'Show amounts' : 'Hide amounts' }}">
-              <span class="material-icons">{{ hideAmounts() ? 'visibility_off' : 'visibility' }}</span>
-            </button>
-            <button class="btn-hero-icon" (click)="refreshMutualFunds(true, growwMfAssets())" [disabled]="refreshingMFs()" title="Force Refresh NAVs">
-              <span class="material-icons" [class.spin]="refreshingMFs()">sync</span>
-            </button>
-          </div>
+      <app-hero-summary-card
+        label="Current value"
+        [count]="growwMfAssets().length"
+        [mainAmount]="mfMainAmount()"
+        [metrics]="mfHeroMetrics()"
+        [hideAmounts]="hideAmounts()"
+        (hideAmountsToggle)="toggleHideAmounts()">
+        <div hero-actions class="hero-action-buttons">
+          <button type="button" class="btn-hero-analyse" (click)="openAnalysisModal()" title="View MF Portfolio Analysis">
+            <span class="material-icons analyse-icon">query_stats</span>
+            <span class="analyse-text">Analyse</span>
+          </button>
+          <button type="button" class="btn-hero-icon" (click)="refreshMutualFunds(true, growwMfAssets())" [disabled]="refreshingMFs()" title="Force Refresh NAVs">
+            <span class="material-icons" [class.spin]="refreshingMFs()">sync</span>
+          </button>
         </div>
-
-        <div class="groww-hero-divider"></div>
-
-        <div class="groww-hero-bottom-row mf-four-col">
-          <div class="hero-stat-col">
-            <span class="stat-label">Invested value</span>
-            <span class="stat-value">₹{{ hideAmounts() ? '••••••' : (mfInvested() | number:'1.2-2') }}</span>
-          </div>
-
-          <div class="hero-stat-col">
-            <span class="stat-label">1D returns</span>
-            <span class="stat-value" [class.positive]="mf1DGain() >= 0" [class.negative]="mf1DGain() < 0">
-              {{ mf1DGain() >= 0 ? '+' : '' }}₹{{ hideAmounts() ? '•••' : (mf1DGain() | number:'1.2-2') }} ({{ mf1DGainPct() | number:'1.2-2' }}%)
-            </span>
-          </div>
-
-          <div class="hero-stat-col">
-            <span class="stat-label">Total returns</span>
-            <span class="stat-value" [class.positive]="mfTotalGain() >= 0" [class.negative]="mfTotalGain() < 0">
-              {{ mfTotalGain() >= 0 ? '+' : '' }}₹{{ hideAmounts() ? '•••' : (mfTotalGain() | number:'1.2-2') }} ({{ mfTotalGainPct() | number:'1.2-2' }}%)
-            </span>
-          </div>
-
-          <div class="hero-stat-col">
-            <span class="stat-label">XIRR</span>
-            <span class="stat-value highlight-xirr">{{ mfOverallXirr() | number:'1.2-2' }}%</span>
-          </div>
-        </div>
-      </div>
+      </app-hero-summary-card>
 
       <!-- Mutual Funds Grid Table (Desktop) / Cards (Mobile) -->
       @if (growwMfAssets().length > 0) {
-        <div class="groww-grid-table desktop-only">
-          <div class="mf-grid-header">
-            <div class="col-head-company sortable-th" (click)="toggleSort('name')">
+        <div class="groww-grid-table unified-grid-table desktop-only">
+          <div class="mf-grid-header unified-grid-header">
+            <div class="col-head-company sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'name'" (click)="toggleSort('name')">
               <span>Fund name</span>
               <span class="material-icons sort-caret">{{ getSortIcon('name') }}</span>
             </div>
             <div class="col-head-xirr">XIRR (%)</div>
-            <div class="col-head-market sortable-th" (click)="toggleSort('dayGain')">
+            <div class="col-head-market sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'dayGain'" (click)="toggleSort('dayGain')">
               <span>Day change (%)</span>
               <span class="material-icons sort-caret">{{ getSortIcon('dayGain') }}</span>
             </div>
-            <div class="col-head-returns sortable-th" (click)="toggleSort('gain')">
+            <div class="col-head-returns sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'gain'" (click)="toggleSort('gain')">
               <span>Returns (%)</span>
               <span class="material-icons sort-caret">{{ getSortIcon('gain') }}</span>
             </div>
-            <div class="col-head-value sortable-th" (click)="toggleSort('value')">
+            <div class="col-head-value sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'value'" (click)="toggleSort('value')">
               <span>Current (Invested)</span>
               <span class="material-icons sort-caret">{{ getSortIcon('value') }}</span>
             </div>
@@ -624,10 +557,18 @@
           </div>
 
           @for (asset of growwMfAssets(); track asset.id) {
-            <div class="mf-grid-row">
+            <div class="mf-grid-row unified-grid-row" [class.selected]="selectMode() && isSelected(asset.id!)">
               <!-- Fund Name & SIP Tag -->
               <div class="col-cell-company">
                 <div class="company-cell-flex">
+                  @if (selectMode()) {
+                    <div class="select-checkbox" (click)="toggleAssetSelection(asset.id!)">
+                      <span class="material-icons">
+                        {{ isSelected(asset.id!) ? 'check_box' : 'check_box_outline_blank' }}
+                      </span>
+                    </div>
+                  }
+
                   <div class="holding-logo-wrap" [class.has-image]="!!getCompanyLogo(asset)">
                     @if (getCompanyLogo(asset); as logoUrl) {
                       <img [src]="logoUrl" [alt]="asset.name" class="holding-logo-img" (error)="onLogoError(asset)" loading="lazy" />
@@ -687,41 +628,58 @@
                 </div>
               </div>
 
-              <!-- Row Actions Menu -->
+              <!-- Row Actions Menu (Portaled) -->
               <div class="col-cell-actions">
-                <div class="action-menu-wrap" (click)="$event.stopPropagation()">
-                  <button class="btn-more-dots" (click)="toggleActionDropdown(asset.id!, $event)" title="Options">
+                <div class="action-menu-wrap">
+                  <button
+                    type="button"
+                    class="btn-more-dots"
+                    [appFloatingMenu]="mfRowMenuTpl"
+                    [menuContext]="{ asset: asset }"
+                    menuPlacement="bottom-end"
+                    [closeOnMenuClick]="true"
+                    #mfRowMenu="appFloatingMenu"
+                    [class.is-open]="mfRowMenu.isOpen()"
+                    aria-label="Mutual fund actions"
+                    title="Options">
                     <span class="material-icons">more_vert</span>
                   </button>
-
-                  @if (activeDropdownAssetId() === asset.id) {
-                    <div class="action-dropdown-menu">
-                      <button class="dropdown-item" (click)="refreshSingleAsset(asset); activeDropdownAssetId.set(null)">
-                        <span class="material-icons">sync</span>
-                        <span>Refresh NAV</span>
-                      </button>
-                      <button class="dropdown-item" (click)="openEdit(asset); activeDropdownAssetId.set(null)">
-                        <span class="material-icons">edit</span>
-                        <span>Edit Scheme</span>
-                      </button>
-                      <button class="dropdown-item item-danger" (click)="delete(asset.id!); activeDropdownAssetId.set(null)">
-                        <span class="material-icons">delete</span>
-                        <span>Delete Scheme</span>
-                      </button>
-                    </div>
-                  }
                 </div>
               </div>
             </div>
           }
         </div>
 
+        <ng-template #mfRowMenuTpl let-asset="asset" let-close="close">
+          <div class="floating-menu-panel row-floating-menu">
+            <button type="button" class="floating-menu-item" data-floating-menu-close (click)="refreshSingleAsset(asset); close()">
+              <span class="material-icons">sync</span>
+              <span>Refresh NAV</span>
+            </button>
+            <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openEdit(asset); close()">
+              <span class="material-icons">edit</span>
+              <span>Edit Scheme</span>
+            </button>
+            <button type="button" class="floating-menu-item is-danger" data-floating-menu-close (click)="delete(asset.id!); close()">
+              <span class="material-icons">delete</span>
+              <span>Delete Scheme</span>
+            </button>
+          </div>
+        </ng-template>
+
         <!-- Mobile MF Cards (Mobile Only) -->
         <div class="groww-mobile-cards-list mobile-only">
           @for (asset of growwMfAssets(); track asset.id) {
-            <div class="groww-mobile-holding-card">
+            <div class="groww-mobile-holding-card" [class.selected]="selectMode() && isSelected(asset.id!)">
               <div class="mob-card-header-row">
                 <div class="mob-company-id">
+                  @if (selectMode()) {
+                    <div class="select-checkbox" (click)="toggleAssetSelection(asset.id!)">
+                      <span class="material-icons">
+                        {{ isSelected(asset.id!) ? 'check_box' : 'check_box_outline_blank' }}
+                      </span>
+                    </div>
+                  }
                   <div class="holding-logo-wrap sm" [class.has-image]="!!getCompanyLogo(asset)">
                     @if (getCompanyLogo(asset); as logoUrl) {
                       <img [src]="logoUrl" [alt]="asset.name" class="holding-logo-img" (error)="onLogoError(asset)" loading="lazy" />
@@ -764,6 +722,21 @@
                   </div>
                 </div>
               </div>
+
+              <div class="mob-card-footer-row">
+                <span class="mob-app-tag">{{ getAssetApp(asset) }}</span>
+                <div class="mob-action-buttons">
+                  <button type="button" class="mob-icon-btn" (click)="refreshSingleAsset(asset)" title="Refresh NAV">
+                    <span class="material-icons" [class.spin]="refreshingAssetId().has(asset.id!)">sync</span>
+                  </button>
+                  <button type="button" class="mob-icon-btn" (click)="openEdit(asset)" title="Edit Scheme">
+                    <span class="material-icons">edit</span>
+                  </button>
+                  <button type="button" class="mob-icon-btn mob-btn-del" (click)="delete(asset.id!)" title="Delete Scheme">
+                    <span class="material-icons">delete</span>
+                  </button>
+                </div>
+              </div>
             </div>
           }
         </div>
@@ -778,13 +751,13 @@
       }
     }
 
-    <!-- Sub-Tab: SIPS (Image 4 Reference) -->
+    <!-- Sub-Tab: SIPS -->
     @if (mfSubTab() === 'sips') {
-      <!-- Monthly SIP Amount Hero Card (Image 4) -->
-      <div class="groww-hero-card sip-hero-card">
-        <span class="hero-label">MONTHLY SIP AMOUNT</span>
-        <h1 class="hero-main-amount">₹{{ totalMonthlySipAmount() | number:'1.0-0' }}</h1>
-      </div>
+      <app-hero-summary-card
+        label="Monthly SIP amount"
+        [mainAmount]="sipMainAmount()"
+        [compact]="true"
+        [showMaskToggle]="false" />
 
       <div class="sip-section-header">
         <h3 class="sip-section-title">Active SIPs ({{ activeSipsList().length }})</h3>
@@ -823,69 +796,22 @@
   <!-- 3. BONDS, DEPOSITS & BANK ACCOUNTS VIEW                           -->
   <!-- ═════════════════════════════════════════════════════════════════ -->
   @if (mainAssetTab() === 'bonds') {
-    <!-- Hero Summary Card (Adapts cleanly between Bonds/FD vs Bank & Cash) -->
-    <div class="groww-hero-card">
-      <div class="groww-hero-top-row">
-        <div class="hero-title-box">
-          <span class="hero-label">
-            {{ (bondCategoryFilter() === 'BANK_CASH' || (onlyBondsAssets().length === 0 && bankAndDepositAssets().length > 0)) ? 'TOTAL BALANCE' : 'INVESTED' }} ({{ growwBondsAssets().length }})
-          </span>
-          <h1 class="hero-main-amount">
-            ₹{{ hideAmounts() ? '••••••' : (bondsInvested() | number:'1.0-0') }}
-          </h1>
-        </div>
-
-        <div class="hero-action-buttons">
-          @if (onlyBondsAssets().length > 0 && bondCategoryFilter() !== 'BANK_CASH') {
-            <button class="btn-hero-analyse" title="Payout Schedule &amp; Cash Flow">
-              <span class="material-icons analyse-icon">calendar_today</span>
-              <span class="analyse-text">Payout</span>
-            </button>
-          }
-          <button class="btn-hero-icon" (click)="toggleHideAmounts()" title="{{ hideAmounts() ? 'Show amounts' : 'Hide amounts' }}">
-            <span class="material-icons">{{ hideAmounts() ? 'visibility_off' : 'visibility' }}</span>
+    <app-hero-summary-card
+      [label]="isBankCashSummary() ? 'Total balance' : 'Invested'"
+      [count]="growwBondsAssets().length"
+      [mainAmount]="bondsMainAmount()"
+      [metrics]="bondsHeroMetrics()"
+      [hideAmounts]="hideAmounts()"
+      (hideAmountsToggle)="toggleHideAmounts()">
+      @if (onlyBondsAssets().length > 0 && bondCategoryFilter() !== 'BANK_CASH') {
+        <div hero-actions class="hero-action-buttons">
+          <button type="button" class="btn-hero-analyse" title="Payout Schedule & Cash Flow">
+            <span class="material-icons analyse-icon">calendar_today</span>
+            <span class="analyse-text">Payout</span>
           </button>
         </div>
-      </div>
-
-      <div class="groww-hero-divider"></div>
-
-      @if (bondCategoryFilter() === 'BANK_CASH' || (onlyBondsAssets().length === 0 && bankAndDepositAssets().length > 0)) {
-        <div class="groww-hero-bottom-row">
-          <div class="hero-stat-col">
-            <span class="stat-label">Savings &amp; Cash</span>
-            <span class="stat-value">₹{{ hideAmounts() ? '•••' : ((bankSavingsTotal() + bankCashTotal()) | number:'1.0-0') }}</span>
-          </div>
-
-          <div class="hero-stat-col">
-            <span class="stat-label">Fixed Deposits</span>
-            <span class="stat-value">₹{{ hideAmounts() ? '•••' : (fdTotal() | number:'1.0-0') }}</span>
-          </div>
-
-          <div class="hero-stat-col">
-            <span class="stat-label">Est. Annual Interest</span>
-            <span class="stat-value maturity-teal">+₹{{ hideAmounts() ? '•••' : (bankAnnualInterest() | number:'1.0-0') }} / yr</span>
-          </div>
-        </div>
-      } @else {
-        <div class="groww-hero-bottom-row">
-          <div class="hero-stat-col">
-            <span class="stat-label">Received</span>
-            <span class="stat-value dashed-underline">₹{{ hideAmounts() ? '•••' : (bondsReceived() | number:'1.0-0') }}</span>
-          </div>
-
-          <div class="hero-stat-col">
-            <span class="stat-label">Upcoming</span>
-            <span class="stat-value dashed-underline">₹{{ hideAmounts() ? '•••' : (bondsUpcoming() | number:'1.0-0') }}</span>
-          </div>
-
-          <div class="hero-stat-col">
-            <span class="stat-label">Total maturity</span>
-            <span class="stat-value maturity-teal">₹{{ hideAmounts() ? '•••' : (bondsMaturity() | number:'1.0-0') }}</span>
-          </div>
-        </div>
       }
-    </div>
+    </app-hero-summary-card>
 
     @if (growwBondsAssets().length > 0) {
       <!-- 3A. Actual Bonds & SGBs Section -->
@@ -893,32 +819,39 @@
         @if (bankAndDepositAssets().length > 0) {
           <h3 class="section-sub-heading">Bonds &amp; SGBs ({{ onlyBondsAssets().length }})</h3>
         }
-        <div class="groww-grid-table desktop-only">
-          <div class="bonds-grid-header">
-            <div class="col-head-company sortable-th">
+        <div class="groww-grid-table unified-grid-table desktop-only">
+          <div class="bonds-grid-header unified-grid-header">
+            <div class="col-head-company sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'name'" (click)="toggleSort('name')">
               <span>Bond</span>
-              <span class="material-icons sort-caret">arrow_drop_up</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('name') }}</span>
             </div>
-            <div class="col-head-upcoming sortable-th">
+            <div class="col-head-upcoming sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'upcoming'" (click)="toggleSort('upcoming')">
               <span>Upcoming (Tenure left)</span>
-              <span class="material-icons sort-caret">arrow_drop_down</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('upcoming') }}</span>
             </div>
-            <div class="col-head-received sortable-th">
+            <div class="col-head-received sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'received'" (click)="toggleSort('received')">
               <span>Received (Interest)</span>
-              <span class="material-icons sort-caret">arrow_drop_down</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('received') }}</span>
             </div>
-            <div class="col-head-maturity sortable-th">
+            <div class="col-head-maturity sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'invested'" (click)="toggleSort('invested')">
               <span>Invested (Maturity)</span>
-              <span class="material-icons sort-caret">arrow_drop_down</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('invested') }}</span>
             </div>
             <div class="col-head-actions"></div>
           </div>
 
           @for (asset of onlyBondsAssets(); track asset.id) {
-            <div class="bonds-grid-row">
+            <div class="bonds-grid-row unified-grid-row" [class.selected]="selectMode() && isSelected(asset.id!)">
               <!-- Bond Name & SubType -->
               <div class="col-cell-company">
                 <div class="company-cell-flex">
+                  @if (selectMode()) {
+                    <div class="select-checkbox" (click)="toggleAssetSelection(asset.id!)">
+                      <span class="material-icons">
+                        {{ isSelected(asset.id!) ? 'check_box' : 'check_box_outline_blank' }}
+                      </span>
+                    </div>
+                  }
                   <div class="holding-logo-wrap fallback-only">
                     <div class="holding-logo-fallback bond-avatar">
                       <span class="material-icons">receipt_long</span>
@@ -935,7 +868,7 @@
               <div class="col-cell-upcoming">
                 <div class="bond-upcoming-box">
                   <span class="upcoming-amount">
-                    ₹{{ hideAmounts() ? '•••' : ((asset.buyPrice * asset.quantity * ((asset.interestRate || 7.5)/100) * (calculateTenureMonths(asset.maturityDate)/12)) | number:'1.2-2') }}
+                    ₹{{ hideAmounts() ? '•••' : (getBondUpcomingInterest(asset) | number:'1.2-2') }}
                   </span>
                   <span class="tenure-sub">{{ calculateTenureMonths(asset.maturityDate) }} months</span>
                 </div>
@@ -944,7 +877,7 @@
               <!-- Received Interest -->
               <div class="col-cell-received">
                 <div class="bond-received-box">
-                  <span class="received-amount">₹{{ hideAmounts() ? '•••' : ((asset.buyPrice * asset.quantity * ((asset.interestRate || 7.5)/100) * 0.25) | number:'1.2-2') }}</span>
+                  <span class="received-amount">₹{{ hideAmounts() ? '•••' : (getBondReceivedInterest(asset) | number:'1.2-2') }}</span>
                   <span class="interest-rate-sub">{{ asset.interestRate || 7.5 }}% p.a.</span>
                 </div>
               </div>
@@ -954,42 +887,59 @@
                 <div class="bond-maturity-box">
                   <span class="invested-top">₹{{ hideAmounts() ? '••••••' : ((asset.buyPrice * asset.quantity) | number:'1.2-2') }}</span>
                   <span class="maturity-bottom maturity-teal">
-                    ₹{{ hideAmounts() ? '••••••' : ((asset.buyPrice * asset.quantity * (1 + ((asset.interestRate || 7.5)/100) * (calculateTenureMonths(asset.maturityDate)/12))) | number:'1.2-2') }}
+                    ₹{{ hideAmounts() ? '••••••' : (getBondMaturityValue(asset) | number:'1.2-2') }}
                   </span>
                 </div>
               </div>
 
-              <!-- Row Actions -->
+              <!-- Row Actions (Portaled) -->
               <div class="col-cell-actions">
-                <div class="action-menu-wrap" (click)="$event.stopPropagation()">
-                  <button class="btn-more-dots" (click)="toggleActionDropdown(asset.id!, $event)" title="Options">
+                <div class="action-menu-wrap">
+                  <button
+                    type="button"
+                    class="btn-more-dots"
+                    [appFloatingMenu]="bondRowMenuTpl"
+                    [menuContext]="{ asset: asset }"
+                    menuPlacement="bottom-end"
+                    [closeOnMenuClick]="true"
+                    #bondRowMenu="appFloatingMenu"
+                    [class.is-open]="bondRowMenu.isOpen()"
+                    aria-label="Bond actions"
+                    title="Options">
                     <span class="material-icons">more_vert</span>
                   </button>
-
-                  @if (activeDropdownAssetId() === asset.id) {
-                    <div class="action-dropdown-menu">
-                      <button class="dropdown-item" (click)="openEdit(asset); activeDropdownAssetId.set(null)">
-                        <span class="material-icons">edit</span>
-                        <span>Edit Bond</span>
-                      </button>
-                      <button class="dropdown-item item-danger" (click)="delete(asset.id!); activeDropdownAssetId.set(null)">
-                        <span class="material-icons">delete</span>
-                        <span>Delete Bond</span>
-                      </button>
-                    </div>
-                  }
                 </div>
               </div>
             </div>
           }
         </div>
 
+        <ng-template #bondRowMenuTpl let-asset="asset" let-close="close">
+          <div class="floating-menu-panel row-floating-menu">
+            <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openEdit(asset); close()">
+              <span class="material-icons">edit</span>
+              <span>Edit Bond</span>
+            </button>
+            <button type="button" class="floating-menu-item is-danger" data-floating-menu-close (click)="delete(asset.id!); close()">
+              <span class="material-icons">delete</span>
+              <span>Delete Bond</span>
+            </button>
+          </div>
+        </ng-template>
+
         <!-- Mobile Bonds List -->
         <div class="groww-mobile-cards-list mobile-only">
           @for (asset of onlyBondsAssets(); track asset.id) {
-            <div class="groww-mobile-holding-card">
+            <div class="groww-mobile-holding-card" [class.selected]="selectMode() && isSelected(asset.id!)">
               <div class="mob-card-header-row">
                 <div class="mob-company-id">
+                  @if (selectMode()) {
+                    <div class="select-checkbox" (click)="toggleAssetSelection(asset.id!)">
+                      <span class="material-icons">
+                        {{ isSelected(asset.id!) ? 'check_box' : 'check_box_outline_blank' }}
+                      </span>
+                    </div>
+                  }
                   <div class="holding-logo-wrap sm fallback-only">
                     <div class="holding-logo-fallback bond-avatar">
                       <span class="material-icons">receipt_long</span>
@@ -1003,7 +953,7 @@
 
                 <div class="mob-value-stack">
                   <div class="mob-current-amount">₹{{ hideAmounts() ? '••••••' : ((asset.buyPrice * asset.quantity) | number:'1.0-0') }}</div>
-                  <div class="mob-invested-sub maturity-teal">Mat. ₹{{ hideAmounts() ? '••••••' : ((asset.buyPrice * asset.quantity * (1 + ((asset.interestRate || 7.5)/100) * (calculateTenureMonths(asset.maturityDate)/12))) | number:'1.0-0') }}</div>
+                  <div class="mob-invested-sub maturity-teal">Mat. ₹{{ hideAmounts() ? '••••••' : (getBondMaturityValue(asset) | number:'1.0-0') }}</div>
                 </div>
               </div>
 
@@ -1018,7 +968,7 @@
                 </div>
                 <div class="mob-returns-box">
                   <div class="mob-return-val maturity-teal">
-                    Upcoming ₹{{ hideAmounts() ? '•••' : ((asset.buyPrice * asset.quantity * ((asset.interestRate || 7.5)/100) * (calculateTenureMonths(asset.maturityDate)/12)) | number:'1.0-0') }}
+                    Upcoming ₹{{ hideAmounts() ? '•••' : (getBondUpcomingInterest(asset) | number:'1.0-0') }}
                   </div>
                 </div>
               </div>
@@ -1026,10 +976,10 @@
               <div class="mob-card-footer-row">
                 <span class="mob-app-tag">{{ getAssetApp(asset) }}</span>
                 <div class="mob-action-buttons">
-                  <button class="mob-icon-btn" (click)="openEdit(asset)" title="Edit">
+                  <button type="button" class="mob-icon-btn" (click)="openEdit(asset)" title="Edit">
                     <span class="material-icons">edit</span>
                   </button>
-                  <button class="mob-icon-btn mob-btn-del" (click)="delete(asset.id!)" title="Delete">
+                  <button type="button" class="mob-icon-btn mob-btn-del" (click)="delete(asset.id!)" title="Delete">
                     <span class="material-icons">delete</span>
                   </button>
                 </div>
@@ -1039,34 +989,45 @@
         </div>
       }
 
-      <!-- 3B. Bank Accounts, Fixed Deposits & Cash Section (Distinct from Bonds!) -->
+      <!-- 3B. Bank Accounts, Fixed Deposits & Cash Section -->
       @if (bankAndDepositAssets().length > 0) {
         @if (onlyBondsAssets().length > 0) {
           <h3 class="section-sub-heading">Bank Accounts, FDs &amp; Cash ({{ bankAndDepositAssets().length }})</h3>
         }
-        <div class="groww-grid-table desktop-only">
-          <div class="bonds-grid-header">
-            <div class="col-head-company sortable-th">
+        <div class="groww-grid-table unified-grid-table desktop-only">
+          <div class="bonds-grid-header unified-grid-header">
+            <div class="col-head-company sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'name'" (click)="toggleSort('name')">
               <span>Account / Deposit</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('name') }}</span>
             </div>
-            <div class="col-head-upcoming">
+            <div class="col-head-upcoming sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'interestRate'" (click)="toggleSort('interestRate')">
               <span>Interest Rate</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('interestRate') }}</span>
             </div>
-            <div class="col-head-received">
+            <div class="col-head-received sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'annualInterest'" (click)="toggleSort('annualInterest')">
               <span>Est. Annual Interest</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('annualInterest') }}</span>
             </div>
-            <div class="col-head-maturity">
+            <div class="col-head-maturity sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'value'" (click)="toggleSort('value')">
               <span>Current Balance</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('value') }}</span>
             </div>
             <div class="col-head-actions"></div>
           </div>
 
           @for (asset of bankAndDepositAssets(); track asset.id) {
             @let fallback = getLogoFallback(asset);
-            <div class="bonds-grid-row">
+            <div class="bonds-grid-row unified-grid-row" [class.selected]="selectMode() && isSelected(asset.id!)">
               <!-- Bank / Deposit Name & Type -->
               <div class="col-cell-company">
                 <div class="company-cell-flex">
+                  @if (selectMode()) {
+                    <div class="select-checkbox" (click)="toggleAssetSelection(asset.id!)">
+                      <span class="material-icons">
+                        {{ isSelected(asset.id!) ? 'check_box' : 'check_box_outline_blank' }}
+                      </span>
+                    </div>
+                  }
                   <div class="holding-logo-wrap fallback-only">
                     <div class="holding-logo-fallback" [style.background]="fallback.bg" [style.color]="fallback.color">
                       <span class="material-icons fallback-icon">{{ fallback.icon || 'account_balance' }}</span>
@@ -1127,7 +1088,7 @@
                   <span class="invested-top">₹{{ hideAmounts() ? '••••••' : (getAssetValue(asset) | number:'1.2-2') }}</span>
                   @if (asset.type === AssetType.FixedDeposit && asset.maturityDate) {
                     <span class="maturity-bottom maturity-teal">
-                      Mat. ₹{{ hideAmounts() ? '••••••' : ((asset.buyPrice * asset.quantity * (1 + (getBankRate(asset)/100) * (calculateTenureMonths(asset.maturityDate)/12))) | number:'1.2-2') }}
+                      Mat. ₹{{ hideAmounts() ? '••••••' : (getFdMaturityValue(asset) | number:'1.2-2') }}
                     </span>
                   } @else {
                     <span class="tenure-sub">{{ asset.type === AssetType.Cash ? 'In hand' : 'Available balance' }}</span>
@@ -1135,38 +1096,55 @@
                 </div>
               </div>
 
-              <!-- Row Actions -->
+              <!-- Row Actions (Portaled) -->
               <div class="col-cell-actions">
-                <div class="action-menu-wrap" (click)="$event.stopPropagation()">
-                  <button class="btn-more-dots" (click)="toggleActionDropdown(asset.id!, $event)" title="Options">
+                <div class="action-menu-wrap">
+                  <button
+                    type="button"
+                    class="btn-more-dots"
+                    [appFloatingMenu]="bankRowMenuTpl"
+                    [menuContext]="{ asset: asset }"
+                    menuPlacement="bottom-end"
+                    [closeOnMenuClick]="true"
+                    #bankRowMenu="appFloatingMenu"
+                    [class.is-open]="bankRowMenu.isOpen()"
+                    aria-label="Account or deposit actions"
+                    title="Options">
                     <span class="material-icons">more_vert</span>
                   </button>
-
-                  @if (activeDropdownAssetId() === asset.id) {
-                    <div class="action-dropdown-menu">
-                      <button class="dropdown-item" (click)="openEdit(asset); activeDropdownAssetId.set(null)">
-                        <span class="material-icons">edit</span>
-                        <span>Edit {{ getBankAccountBadge(asset) }}</span>
-                      </button>
-                      <button class="dropdown-item item-danger" (click)="delete(asset.id!); activeDropdownAssetId.set(null)">
-                        <span class="material-icons">delete</span>
-                        <span>Delete</span>
-                      </button>
-                    </div>
-                  }
                 </div>
               </div>
             </div>
           }
         </div>
 
+        <ng-template #bankRowMenuTpl let-asset="asset" let-close="close">
+          <div class="floating-menu-panel row-floating-menu">
+            <button type="button" class="floating-menu-item" data-floating-menu-close (click)="openEdit(asset); close()">
+              <span class="material-icons">edit</span>
+              <span>Edit {{ getBankAccountBadge(asset) }}</span>
+            </button>
+            <button type="button" class="floating-menu-item is-danger" data-floating-menu-close (click)="delete(asset.id!); close()">
+              <span class="material-icons">delete</span>
+              <span>Delete</span>
+            </button>
+          </div>
+        </ng-template>
+
         <!-- Mobile Bank Accounts & Deposits List -->
         <div class="groww-mobile-cards-list mobile-only">
           @for (asset of bankAndDepositAssets(); track asset.id) {
             @let fallback = getLogoFallback(asset);
-            <div class="groww-mobile-holding-card">
+            <div class="groww-mobile-holding-card" [class.selected]="selectMode() && isSelected(asset.id!)">
               <div class="mob-card-header-row">
                 <div class="mob-company-id">
+                  @if (selectMode()) {
+                    <div class="select-checkbox" (click)="toggleAssetSelection(asset.id!)">
+                      <span class="material-icons">
+                        {{ isSelected(asset.id!) ? 'check_box' : 'check_box_outline_blank' }}
+                      </span>
+                    </div>
+                  }
                   <div class="holding-logo-wrap sm fallback-only">
                     <div class="holding-logo-fallback" [style.background]="fallback.bg" [style.color]="fallback.color">
                       <span class="material-icons">{{ fallback.icon || 'account_balance' }}</span>
@@ -1205,10 +1183,10 @@
               <div class="mob-card-footer-row">
                 <span class="mob-app-tag">{{ getAssetApp(asset) }}</span>
                 <div class="mob-action-buttons">
-                  <button class="mob-icon-btn" (click)="openEdit(asset)" title="Edit">
+                  <button type="button" class="mob-icon-btn" (click)="openEdit(asset)" title="Edit">
                     <span class="material-icons">edit</span>
                   </button>
-                  <button class="mob-icon-btn mob-btn-del" (click)="delete(asset.id!)" title="Delete">
+                  <button type="button" class="mob-icon-btn mob-btn-del" (click)="delete(asset.id!)" title="Delete">
                     <span class="material-icons">delete</span>
                   </button>
                 </div>
@@ -1245,10 +1223,10 @@
         <!-- Target Financial Goal Selection -->
         <div class="form-group">
           <label>Linked Financial Goal (Reason to Save)</label>
-          <select class="form-control" [ngModel]="form().goalId || ''" (ngModelChange)="onGoalSelected($event)">
-            <option value="">-- No Goal (General Wealth / Unallocated) --</option>
+          <select class="form-control" appCustomSelect [ngModel]="form().goalId || ''" (ngModelChange)="onGoalSelected($event)">
+            <option value="" [selected]="!(form().goalId)">-- No Goal (General Wealth / Unallocated) --</option>
             @for (g of goalService.goals(); track g.id) {
-              <option [value]="g.id">{{ g.name }} ({{ g.category }})</option>
+              <option [value]="g.id" [selected]="g.id === (form().goalId || '')">{{ g.name }} ({{ g.category }})</option>
             }
           </select>
         </div>
@@ -1424,22 +1402,40 @@
                 <button type="button" [class.active]="stockExchange() === 'BSE'" (click)="stockExchange.set('BSE')">BSE</button>
               </div>
             </div>
-            <div class="search-input-wrapper">
-              <input class="form-control" type="text" [value]="stockSearchQuery()" 
+            <div
+              class="search-input-wrapper"
+              [appFloatingMenu]="stockSuggestionsTpl"
+              #stockSuggMenu="appFloatingMenu"
+              menuPlacement="bottom-start"
+              [matchTriggerWidth]="true"
+              [closeOnMenuClick]="true"
+              [menuDisabled]="stockSuggestions().length === 0">
+              <input
+                class="form-control"
+                type="text"
+                [value]="stockSearchQuery()"
+                (click)="$event.stopPropagation(); onStockSearchFocus(stockSuggMenu)"
+                (focus)="onStockSearchFocus(stockSuggMenu)"
                 (input)="stockSearchQuery.set($any($event.target).value)"
                 placeholder="Search stocks (e.g. RELIANCE)..." />
-              
+            </div>
+
+            <ng-template #stockSuggestionsTpl let-close="close">
               @if (stockSuggestions().length > 0) {
-                <div class="search-suggestions">
+                <div class="floating-menu-panel stock-suggestions-panel">
                   @for (item of stockSuggestions(); track item.symbol) {
-                    <div class="suggestion-item" (click)="onSelectStock(item)">
+                    <button
+                      type="button"
+                      class="floating-menu-item suggestion-floating-item"
+                      data-floating-menu-close
+                      (click)="onSelectStock(item); close()">
                       <span class="sugg-symbol">{{ item.symbol }}</span>
                       <span class="sugg-isin">{{ item.ISIN_NUMBER || item.isin_number }}</span>
-                    </div>
+                    </button>
                   }
                 </div>
               }
-            </div>
+            </ng-template>
           </div>
         }
 

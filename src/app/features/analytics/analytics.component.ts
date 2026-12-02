@@ -1,5 +1,5 @@
 import { Component, inject, computed, signal, ChangeDetectionStrategy } from '@angular/core';
-import { CommonModule, CurrencyPipe, DecimalPipe } from '@angular/common';
+import { CommonModule, CurrencyPipe, DecimalPipe, formatNumber } from '@angular/common';
 import { AssetService } from '../../services/asset.service';
 import { TransactionService } from '../../services/transaction.service';
 import { SnapshotService } from '../../services/snapshot.service';
@@ -12,6 +12,11 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { AnalyticsBuilderService } from '../../services/analytics-builder.service';
 import { CustomAnalyticsBuilderComponent } from './custom-analytics-builder/custom-analytics-builder.component';
 import { DynamicChartComponent, DynamicChartDataset } from '../../shared/dynamic-chart/dynamic-chart.component';
+import {
+    PageControlBarComponent,
+    HeroSummaryCardComponent,
+    HeroMetricItem,
+} from '../../shared/ui';
 
 export type AnalyticsTimeframe = '1M' | '3M' | '6M' | 'YTD' | '1Y' | 'ALL';
 
@@ -20,11 +25,13 @@ export type AnalyticsTimeframe = '1M' | '3M' | '6M' | 'YTD' | '1Y' | 'ALL';
     standalone: true,
     imports: [
         CommonModule,
-        CurrencyPipe, 
-        DecimalPipe, 
-        NetworthChartComponent, 
-        CustomAnalyticsBuilderComponent, 
-        DynamicChartComponent
+        CurrencyPipe,
+        DecimalPipe,
+        NetworthChartComponent,
+        CustomAnalyticsBuilderComponent,
+        DynamicChartComponent,
+        PageControlBarComponent,
+        HeroSummaryCardComponent,
     ],
     templateUrl: './analytics.component.html',
     styleUrl: './analytics.component.scss',
@@ -44,8 +51,10 @@ export class AnalyticsComponent {
     snapshots = toSignal(this.snapshotService.getSnapshots(), { initialValue: [] });
 
     // Active Timeframe filter
+    readonly timeframes: readonly AnalyticsTimeframe[] = ['1M', '3M', '6M', 'YTD', '1Y', 'ALL'];
     selectedTimeframe = signal<AnalyticsTimeframe>('ALL');
-    
+    hideAmounts = signal<boolean>(localStorage.getItem('hideAnalyticsAmounts') === 'true');
+
     // View toggles for built-in charts
     categoryViewMode = signal<'chart' | 'list'>('chart');
     assetAllocationMode = signal<'type' | 'broker'>('type');
@@ -53,6 +62,14 @@ export class AnalyticsComponent {
     // Custom Analytics builder modal state
     isBuildingCustomChart = signal(false);
     editingChart = signal<CustomChartConfig | null>(null);
+
+    toggleHideAmounts() {
+        this.hideAmounts.update((v) => {
+            const next = !v;
+            localStorage.setItem('hideAnalyticsAmounts', String(next));
+            return next;
+        });
+    }
 
     setTimeframe(tf: AnalyticsTimeframe) {
         this.selectedTimeframe.set(tf);
@@ -202,6 +219,50 @@ export class AnalyticsComponent {
             .reduce((sum, a) => sum + (a.quantity * (a.currentPrice > 0 ? a.currentPrice : a.buyPrice)), 0);
 
         return Math.round((liquidAssets / burn) * 10) / 10;
+    });
+
+    private formatNum(val: number, digits = '1.0-0'): string {
+        return formatNumber(Number.isFinite(val) ? val : 0, 'en-US', digits);
+    }
+
+    private formatSignedInr(val: number): string {
+        const safe = Number.isFinite(val) ? val : 0;
+        return `${safe >= 0 ? '+' : '-'}₹${this.formatNum(Math.abs(safe), '1.0-0')}`;
+    }
+
+    heroMainAmount = computed(() => `₹${this.formatNum(this.portfolioValue(), '1.0-0')}`);
+
+    heroMetrics = computed<HeroMetricItem[]>(() => {
+        const net = this.netSavings();
+        const rate = this.savingsRate();
+        const burn = this.monthlyBurnRate();
+        return [
+            {
+                label: 'Total Cash Inflow',
+                value: `₹${this.formatNum(this.totalIncome(), '1.0-0')}`,
+                subValue: 'In selected timeframe',
+                tone: 'positive',
+            },
+            {
+                label: 'Total Outflow',
+                value: `₹${this.formatNum(this.totalExpense(), '1.0-0')}`,
+                subValue: 'Spends & investments',
+                tone: 'negative',
+            },
+            {
+                label: 'Net Savings',
+                value: this.formatSignedInr(net),
+                subValue: `${this.formatNum(rate, '1.1-1')}% Savings rate`,
+                tone: net >= 0 ? 'positive' : 'negative',
+            },
+            {
+                label: 'Emergency Buffer',
+                value: `${this.liquidRunwayMonths()} mo`,
+                subValue: `Avg spend: ₹${this.formatNum(burn, '1.0-0')}/mo`,
+                tone: 'teal',
+                maskable: false,
+            },
+        ];
     });
 
     // Cashflow Trajectory Chart Data (Monthly Income vs Expense vs Net Savings)
