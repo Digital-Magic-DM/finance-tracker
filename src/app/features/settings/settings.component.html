@@ -1,8 +1,29 @@
 <div class="settings-page">
+  <app-page-control-bar
+    title="Settings & Security"
+    subtitle="Account profile, financial reports, PIN protection, devices & AI MCP"
+    [compact]="true">
+    <div bar-actions class="settings-topbar-actions">
+      @if (authService.isLoggedIn()) {
+        <button type="button" class="action-tool-btn" (click)="showImport.set(true)">
+          <span class="material-icons sm-icon">cloud_upload</span>
+          <span class="btn-text">Import CSV</span>
+        </button>
+        @if (pinSecurity.isPinSet()) {
+          <button type="button" class="action-tool-btn" (click)="lockAppNow()">
+            <span class="material-icons sm-icon">lock</span>
+            <span class="btn-text">Lock</span>
+          </button>
+        }
+      }
+    </div>
+  </app-page-control-bar>
+
   <!-- Top Sub-pages Navigation Bar -->
-  <div class="settings-subnav">
+  <div class="unified-pill-group settings-subnav" role="tablist" aria-label="Settings sections">
     <button 
-      class="subnav-item" 
+      type="button"
+      class="unified-pill-btn subnav-item" 
       [class.active]="activeSubPage() === 'basic'" 
       (click)="setSubPage('basic')">
       <span class="material-icons">person</span>
@@ -10,7 +31,8 @@
     </button>
 
     <button 
-      class="subnav-item" 
+      type="button"
+      class="unified-pill-btn subnav-item" 
       [class.active]="activeSubPage() === 'reports'" 
       (click)="setSubPage('reports')">
       <span class="material-icons">assessment</span>
@@ -18,7 +40,8 @@
     </button>
 
     <button 
-      class="subnav-item" 
+      type="button"
+      class="unified-pill-btn subnav-item" 
       [class.active]="activeSubPage() === 'pin'" 
       (click)="setSubPage('pin')">
       <span class="material-icons">{{ pinSecurity.isPinSet() ? 'lock' : 'lock_open' }}</span>
@@ -31,7 +54,8 @@
     </button>
 
     <button 
-      class="subnav-item" 
+      type="button"
+      class="unified-pill-btn subnav-item" 
       [class.active]="activeSubPage() === 'devices'" 
       (click)="setSubPage('devices')">
       <span class="material-icons">devices</span>
@@ -42,7 +66,8 @@
     </button>
 
     <button 
-      class="subnav-item" 
+      type="button"
+      class="unified-pill-btn subnav-item" 
       [class.active]="activeSubPage() === 'mcp'" 
       (click)="setSubPage('mcp')">
       <span class="material-icons">smart_toy</span>
@@ -103,16 +128,16 @@
         <div class="settings-grid">
           <div class="card setting-stat">
             <div class="ss-label">Total Assets</div>
-            <div class="ss-value">{{ assets().length }}</div>
+            <div class="ss-value tabular-nums">{{ assets().length }}</div>
           </div>
           <div class="card setting-stat">
             <div class="ss-label">Total Transactions</div>
-            <div class="ss-value">{{ transactions().length }}</div>
+            <div class="ss-value tabular-nums">{{ transactions().length }}</div>
           </div>
           <div class="card setting-stat">
             <div class="ss-label">Active Theme</div>
             <div class="ss-value" style="display: flex; align-items: center; gap: 6px;">
-              <span class="material-icons" style="font-size: 22px;">{{ themeService.isDark() ? 'dark_mode' : 'light_mode' }}</span>
+              <span class="material-icons" style="font-size: 20px;">{{ themeService.isDark() ? 'dark_mode' : 'light_mode' }}</span>
               {{ themeService.isDark() ? 'Dark' : 'Light' }}
             </div>
           </div>
@@ -325,45 +350,52 @@
             </div>
 
             <!-- Quick Presets -->
-            <div class="preset-pills-row">
+            <div class="unified-pill-group preset-pills-row">
               <button 
-                class="preset-pill" 
+                type="button"
+                class="unified-pill-btn preset-pill" 
                 [class.active]="datePreset() === 'this_month'" 
                 (click)="setDatePreset('this_month')">
                 This Month
               </button>
               <button 
-                class="preset-pill" 
+                type="button"
+                class="unified-pill-btn preset-pill" 
                 [class.active]="datePreset() === 'last_month'" 
                 (click)="setDatePreset('last_month')">
                 Last Month
               </button>
               <button 
-                class="preset-pill" 
+                type="button"
+                class="unified-pill-btn preset-pill" 
                 [class.active]="datePreset() === 'last_3_months'" 
                 (click)="setDatePreset('last_3_months')">
                 Last 3 Months
               </button>
               <button 
-                class="preset-pill" 
+                type="button"
+                class="unified-pill-btn preset-pill" 
                 [class.active]="datePreset() === 'current_fy'" 
                 (click)="setDatePreset('current_fy')">
                 Current FY
               </button>
               <button 
-                class="preset-pill" 
+                type="button"
+                class="unified-pill-btn preset-pill" 
                 [class.active]="datePreset() === 'last_fy'" 
                 (click)="setDatePreset('last_fy')">
                 Last FY
               </button>
               <button 
-                class="preset-pill" 
+                type="button"
+                class="unified-pill-btn preset-pill" 
                 [class.active]="datePreset() === 'this_year'" 
                 (click)="setDatePreset('this_year')">
                 This Year
               </button>
               <button 
-                class="preset-pill" 
+                type="button"
+                class="unified-pill-btn preset-pill" 
                 [class.active]="datePreset() === 'all'" 
                 (click)="setDatePreset('all')">
                 All Time
@@ -397,9 +429,10 @@
           </div>
 
           <!-- Category Sub-Tabs -->
-          <div class="category-pills" style="margin-top: 16px;">
+          <div class="unified-pill-group category-pills" style="margin-top: 12px;">
             <button 
-              class="cat-pill" 
+              type="button"
+              class="unified-pill-btn cat-pill" 
               [class.active]="reportCategory() === 'all'"
               (click)="setReportCategory('all')">
               <span class="material-icons">grid_view</span>
@@ -407,7 +440,8 @@
             </button>
 
             <button 
-              class="cat-pill" 
+              type="button"
+              class="unified-pill-btn cat-pill" 
               [class.active]="reportCategory() === 'transactions'"
               (click)="setReportCategory('transactions')">
               <span class="material-icons">receipt_long</span>
@@ -415,7 +449,8 @@
             </button>
 
             <button 
-              class="cat-pill" 
+              type="button"
+              class="unified-pill-btn cat-pill" 
               [class.active]="reportCategory() === 'portfolio'"
               (click)="setReportCategory('portfolio')">
               <span class="material-icons">pie_chart</span>
@@ -423,7 +458,8 @@
             </button>
 
             <button 
-              class="cat-pill" 
+              type="button"
+              class="unified-pill-btn cat-pill" 
               [class.active]="reportCategory() === 'stocks'"
               (click)="setReportCategory('stocks')">
               <span class="material-icons">trending_up</span>
@@ -431,7 +467,8 @@
             </button>
 
             <button 
-              class="cat-pill" 
+              type="button"
+              class="unified-pill-btn cat-pill" 
               [class.active]="reportCategory() === 'mf'"
               (click)="setReportCategory('mf')">
               <span class="material-icons">account_balance</span>
@@ -439,7 +476,8 @@
             </button>
 
             <button 
-              class="cat-pill" 
+              type="button"
+              class="unified-pill-btn cat-pill" 
               [class.active]="reportCategory() === 'fixed_income'"
               (click)="setReportCategory('fixed_income')">
               <span class="material-icons">savings</span>
@@ -448,27 +486,18 @@
           </div>
         </div>
 
-        <!-- Period Summary Stat Cards (Date-Wise Insights) -->
-        <div class="settings-grid">
-          <div class="card setting-stat">
-            <div class="ss-label">Period Inflows (Income)</div>
-            <div class="ss-value" style="color: var(--accent-success-blend);">
-              +{{ formatCurrency(transactionsReport().totalIncome) }}
-            </div>
-          </div>
-          <div class="card setting-stat">
-            <div class="ss-label">Period Outflows (Expenses)</div>
-            <div class="ss-value" style="color: var(--accent-danger);">
-              -{{ formatCurrency(transactionsReport().totalExpense) }}
-            </div>
-          </div>
-          <div class="card setting-stat">
-            <div class="ss-label">Net Period Savings / Cashflow</div>
-            <div class="ss-value" [style.color]="transactionsReport().netSavings >= 0 ? 'var(--text-primary)' : 'var(--accent-danger)'">
-              {{ transactionsReport().netSavings >= 0 ? '+' : '' }}{{ formatCurrency(transactionsReport().netSavings) }}
-            </div>
-          </div>
-        </div>
+        <!-- Period Summary Hero Card (Date-Wise Insights) -->
+        @if (reportsHeroSummary(); as rHero) {
+          <app-hero-summary-card
+            label="Period Net Savings"
+            [count]="rHero.count"
+            [mainAmount]="rHero.mainAmount"
+            [mainTone]="rHero.mainTone"
+            [subLabel]="dateRangeLabel()"
+            [metrics]="rHero.metrics"
+            [columns]="4">
+          </app-hero-summary-card>
+        }
 
         <!-- EXPORT CARDS STUDIO (NO DATA TABLES - STREAMLINED EXPORT DIRECTORY) -->
         <div class="report-export-grid">
@@ -494,9 +523,9 @@
               <!-- Sub-filter -->
               <div class="export-card-controls">
                 <div class="sub-filter-row">
-                  <button class="pill-btn" [class.active]="txTypeFilter() === 'all'" (click)="txTypeFilter.set('all')">All</button>
-                  <button class="pill-btn" [class.active]="txTypeFilter() === 'Income'" (click)="txTypeFilter.set('Income')">Income Only</button>
-                  <button class="pill-btn" [class.active]="txTypeFilter() === 'Expense'" (click)="txTypeFilter.set('Expense')">Expenses Only</button>
+                  <button type="button" class="pill-btn" [class.active]="txTypeFilter() === 'all'" (click)="txTypeFilter.set('all')">All</button>
+                  <button type="button" class="pill-btn" [class.active]="txTypeFilter() === 'Income'" (click)="txTypeFilter.set('Income')">Income Only</button>
+                  <button type="button" class="pill-btn" [class.active]="txTypeFilter() === 'Expense'" (click)="txTypeFilter.set('Expense')">Expenses Only</button>
                 </div>
               </div>
 
@@ -611,9 +640,9 @@
               <!-- Sub-filter -->
               <div class="export-card-controls">
                 <div class="sub-filter-row">
-                  <button class="pill-btn" [class.active]="stockFilter() === 'all'" (click)="stockFilter.set('all')">All Stocks</button>
-                  <button class="pill-btn" [class.active]="stockFilter() === 'india'" (click)="stockFilter.set('india')">Indian (NSE/BSE)</button>
-                  <button class="pill-btn" [class.active]="stockFilter() === 'us'" (click)="stockFilter.set('us')">US Equities</button>
+                  <button type="button" class="pill-btn" [class.active]="stockFilter() === 'all'" (click)="stockFilter.set('all')">All Stocks</button>
+                  <button type="button" class="pill-btn" [class.active]="stockFilter() === 'india'" (click)="stockFilter.set('india')">Indian (NSE/BSE)</button>
+                  <button type="button" class="pill-btn" [class.active]="stockFilter() === 'us'" (click)="stockFilter.set('us')">US Equities</button>
                 </div>
               </div>
 
@@ -728,9 +757,9 @@
               <!-- Sub-filter -->
               <div class="export-card-controls">
                 <div class="sub-filter-row">
-                  <button class="pill-btn" [class.active]="fixedIncomeFilter() === 'all'" (click)="fixedIncomeFilter.set('all')">All Fixed Income</button>
-                  <button class="pill-btn" [class.active]="fixedIncomeFilter() === 'fd'" (click)="fixedIncomeFilter.set('fd')">Fixed Deposits</button>
-                  <button class="pill-btn" [class.active]="fixedIncomeFilter() === 'bond'" (click)="fixedIncomeFilter.set('bond')">Bonds</button>
+                  <button type="button" class="pill-btn" [class.active]="fixedIncomeFilter() === 'all'" (click)="fixedIncomeFilter.set('all')">All Fixed Income</button>
+                  <button type="button" class="pill-btn" [class.active]="fixedIncomeFilter() === 'fd'" (click)="fixedIncomeFilter.set('fd')">Fixed Deposits</button>
+                  <button type="button" class="pill-btn" [class.active]="fixedIncomeFilter() === 'bond'" (click)="fixedIncomeFilter.set('bond')">Bonds</button>
                 </div>
               </div>
 
@@ -1310,33 +1339,38 @@
                 1-Click Connection Configs
               </h3>
 
-              <div class="snippet-tabs">
+              <div class="unified-pill-group snippet-tabs">
                 <button 
-                  class="snippet-tab-btn" 
+                  type="button"
+                  class="unified-pill-btn snippet-tab-btn" 
                   [class.active]="activeMcpSnippetTab() === 'web'" 
                   (click)="setMcpSnippetTab('web')">
                   Claude.ai & ChatGPT Web
                 </button>
                 <button 
-                  class="snippet-tab-btn" 
+                  type="button"
+                  class="unified-pill-btn snippet-tab-btn" 
                   [class.active]="activeMcpSnippetTab() === 'claude'" 
                   (click)="setMcpSnippetTab('claude')">
                   Claude Desktop
                 </button>
                 <button 
-                  class="snippet-tab-btn" 
+                  type="button"
+                  class="unified-pill-btn snippet-tab-btn" 
                   [class.active]="activeMcpSnippetTab() === 'antigravity'" 
                   (click)="setMcpSnippetTab('antigravity')">
                   Antigravity IDE
                 </button>
                 <button 
-                  class="snippet-tab-btn" 
+                  type="button"
+                  class="unified-pill-btn snippet-tab-btn" 
                   [class.active]="activeMcpSnippetTab() === 'cursor'" 
                   (click)="setMcpSnippetTab('cursor')">
                   Cursor / Windsurf
                 </button>
                 <button 
-                  class="snippet-tab-btn" 
+                  type="button"
+                  class="unified-pill-btn snippet-tab-btn" 
                   [class.active]="activeMcpSnippetTab() === 'url'" 
                   (click)="setMcpSnippetTab('url')">
                   Direct SSE URL

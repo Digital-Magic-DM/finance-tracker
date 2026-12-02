@@ -1,96 +1,52 @@
 <div class="essentials-container animate-fade-in">
-    <!-- Header Section -->
-    <div class="header-section">
-        <div class="header-content">
-            <h1 class="page-title">Financial Essentials</h1>
-            <p class="page-subtitle">Personal Financial Health Audit, Emergency Runway & Independence Tracker</p>
-        </div>
-        <div class="header-actions">
-            <button class="btn-config" (click)="startEdit()">
-                <span class="material-icons">tune</span>
+    <!-- Top Control Bar -->
+    <app-page-control-bar
+        title="Financial Essentials"
+        subtitle="Personal Financial Health Audit, Emergency Runway & Independence Tracker">
+        <div bar-actions>
+            <button type="button" class="action-tool-btn btn-config" (click)="startEdit()">
+                <span class="material-icons sm-icon">tune</span>
                 <span>Configure Profile</span>
             </button>
         </div>
-    </div>
+    </app-page-control-bar>
 
     <!-- Health Score Hero -->
-    <div class="health-hero" [style.--status-color]="healthStatus().color">
-        <div class="hero-content">
-            <div class="status-header">
-                <div class="status-badge-container">
-                    <div class="status-icon-wrap" [style.color]="healthStatus().color">
-                        <span class="material-icons">{{ healthStatus().icon }}</span>
-                    </div>
-                    <div>
-                        <div class="status-tier-row">
-                            <span class="grade-badge" [style.background]="healthStatus().color">{{ healthStatus().grade }}</span>
-                            <h2 class="status-label">{{ healthStatus().label }} Financial Health</h2>
-                        </div>
-                        <p class="status-desc">
-                            Evaluated across savings velocity, liquid emergency runway, and asset protection.
-                            @if (essentialsService.healthScore() >= 9) {
-                                <span class="highlight-text">Top-tier financial discipline and resilience.</span>
-                            } @else if (essentialsService.healthScore() >= 7) {
-                                <span class="highlight-text">Strong foundation with minor opportunities to optimize.</span>
-                            } @else if (essentialsService.healthScore() >= 5) {
-                                <span class="highlight-text">Stable but exposed to volatility. Strengthen your runway and cover.</span>
-                            } @else {
-                                <span class="highlight-text">Key protection gaps identified. Prioritize liquid emergency savings.</span>
-                            }
-                        </p>
-                    </div>
-                </div>
-
-                <div class="score-display">
-                    <div class="score-number">{{ essentialsService.healthScore() }}</div>
-                    <div class="score-meta">
-                        <span class="score-scale">/ 10</span>
-                        <span class="score-caption">Audit Score</span>
-                    </div>
-                </div>
-            </div>
-            
-            <div class="health-score-container">
-                <div class="score-fill" 
-                     [style.width.%]="essentialsService.healthScore() * 10"
-                     [style.background-color]="healthStatus().color"></div>
-            </div>
-
-            <div class="hero-pillars">
-                <div class="pillar-item">
-                    <span class="pillar-label">Emergency Buffer</span>
-                    <span class="pillar-value">{{ essentialsService.runwayMonths() | number:'1.1-1' }} Mo</span>
-                    <span class="pillar-tag" [class.tag-safe]="essentialsService.runwayMonths() >= 6" [class.tag-warn]="essentialsService.runwayMonths() < 6 && essentialsService.runwayMonths() >= 3" [class.tag-danger]="essentialsService.runwayMonths() < 3">
-                        {{ essentialsService.runwayMonths() >= 12 ? 'Bulletproof' : (essentialsService.runwayMonths() >= 6 ? 'Comfortable' : (essentialsService.runwayMonths() >= 3 ? 'Moderate' : 'Risky')) }}
-                    </span>
-                </div>
-
-                <div class="pillar-item">
-                    <span class="pillar-label">Savings Velocity</span>
-                    <span class="pillar-value">{{ essentialsService.savingsRate() | number:'1.0-0' }}%</span>
-                    <span class="pillar-tag" [class.tag-safe]="essentialsService.savingsRate() >= 40" [class.tag-warn]="essentialsService.savingsRate() >= 20 && essentialsService.savingsRate() < 40" [class.tag-danger]="essentialsService.savingsRate() < 20">
-                        {{ essentialsService.savingsRate() >= 50 ? 'Elite' : (essentialsService.savingsRate() >= 30 ? 'Solid' : 'Needs Focus') }}
-                    </span>
-                </div>
-
-                <div class="pillar-item">
-                    <span class="pillar-label">FI Target Progress</span>
-                    <span class="pillar-value">{{ essentialsService.fiProgressPct() | number:'1.1-1' }}%</span>
-                    <span class="pillar-tag tag-info">
-                        {{ essentialsService.yearsToFI() === 0 ? 'Achieved' : (essentialsService.yearsToFI() | number:'1.0-0') + ' yrs left' }}
-                    </span>
-                </div>
-
-                <div class="pillar-item">
-                    <span class="pillar-label">Monthly Burn</span>
-                    <span class="pillar-value">₹{{ essentialsService.effectiveMonthlyExpense() | number:'1.0-0' }}</span>
-                    <span class="pillar-tag tag-neutral">
-                        {{ essentialsService.isExpenseEstimated() ? 'Est. Baseline' : 'Active Rate' }}
-                    </span>
+    <app-hero-summary-card
+        class="essentials-health-hero"
+        [style.--status-color]="healthStatus().color"
+        [label]="healthStatus().label + ' Financial Health'"
+        [count]="'Grade ' + healthStatus().grade"
+        [mainAmount]="essentialsService.healthScore() + ' / 10'"
+        [mainTone]="healthHeroTone()"
+        [metrics]="healthMetrics()"
+        [columns]="4">
+        <div hero-subtitle class="health-hero-subtitle-wrap">
+            <p class="status-desc">
+                Evaluated across savings velocity, liquid emergency runway, and asset protection.
+                @if (essentialsService.healthScore() >= 9) {
+                    <span class="highlight-text">Top-tier financial discipline and resilience.</span>
+                } @else if (essentialsService.healthScore() >= 7) {
+                    <span class="highlight-text">Strong foundation with minor opportunities to optimize.</span>
+                } @else if (essentialsService.healthScore() >= 5) {
+                    <span class="highlight-text">Stable but exposed to volatility. Strengthen your runway and cover.</span>
+                } @else {
+                    <span class="highlight-text">Key protection gaps identified. Prioritize liquid emergency savings.</span>
+                }
+            </p>
+            <div class="health-score-container" aria-label="Health score progress bar">
+                <div
+                    class="score-fill"
+                    [style.width.%]="essentialsService.healthScore() * 10"
+                    [style.background-color]="healthStatus().color">
                 </div>
             </div>
         </div>
-    </div>
+        <div hero-actions class="health-audit-chip" [style.color]="healthStatus().color">
+            <span class="material-icons">{{ healthStatus().icon }}</span>
+            <span>Audit Score</span>
+        </div>
+    </app-hero-summary-card>
 
     <!-- ── Financial & Essentials Progress (The Leap Tracker) ── -->
     @let leap = essentialsService.progressLeap();
@@ -337,7 +293,7 @@
                     
                     <div class="detail-section">
                         <h4 class="sub-title">Runway Tier Benchmarks</h4>
-                        <div class="table-wrap">
+                        <div class="table-wrap desktop-only">
                             <table class="essentials-table">
                                 <thead>
                                     <tr>
@@ -380,6 +336,56 @@
                                     </tr>
                                 </tbody>
                             </table>
+                        </div>
+
+                        <div class="unified-mobile-cards-list mobile-only">
+                            <div class="unified-mobile-card essentials-mob-card" [class.is-active-row]="essentialsService.runwayMonths() < 3">
+                                <div class="mob-card-header">
+                                    <div class="mob-title-stack">
+                                        <strong>Risky</strong>
+                                        <span class="mob-sub">3 Months Duration</span>
+                                    </div>
+                                    <span class="tier-pill" [class.achieved]="essentialsService.liquidAssetsTotal() >= essentialsService.runwayTargets().risky">
+                                        {{ essentialsService.liquidAssetsTotal() >= essentialsService.runwayTargets().risky ? 'Achieved' : 'Deficit' }}
+                                    </span>
+                                </div>
+                                <div class="mob-card-metrics">
+                                    <span class="mob-metric-lbl">Target Capital</span>
+                                    <strong class="mob-metric-val tabular-nums">{{ essentialsService.runwayTargets().risky | currency:'INR':'symbol':'1.0-0' }}</strong>
+                                </div>
+                            </div>
+
+                            <div class="unified-mobile-card essentials-mob-card" [class.is-active-row]="essentialsService.runwayMonths() >= 3 && essentialsService.runwayMonths() < 12">
+                                <div class="mob-card-header">
+                                    <div class="mob-title-stack">
+                                        <strong>Safe</strong>
+                                        <span class="mob-sub">6 Months Duration</span>
+                                    </div>
+                                    <span class="tier-pill" [class.achieved]="essentialsService.liquidAssetsTotal() >= essentialsService.runwayTargets().safe">
+                                        {{ essentialsService.liquidAssetsTotal() >= essentialsService.runwayTargets().safe ? 'Achieved' : 'Deficit' }}
+                                    </span>
+                                </div>
+                                <div class="mob-card-metrics">
+                                    <span class="mob-metric-lbl">Target Capital</span>
+                                    <strong class="mob-metric-val tabular-nums">{{ essentialsService.runwayTargets().safe | currency:'INR':'symbol':'1.0-0' }}</strong>
+                                </div>
+                            </div>
+
+                            <div class="unified-mobile-card essentials-mob-card" [class.is-active-row]="essentialsService.runwayMonths() >= 12">
+                                <div class="mob-card-header">
+                                    <div class="mob-title-stack">
+                                        <strong>Bulletproof</strong>
+                                        <span class="mob-sub">12 Months Duration</span>
+                                    </div>
+                                    <span class="tier-pill" [class.achieved]="essentialsService.liquidAssetsTotal() >= essentialsService.runwayTargets().ideal">
+                                        {{ essentialsService.liquidAssetsTotal() >= essentialsService.runwayTargets().ideal ? 'Achieved' : 'Deficit' }}
+                                    </span>
+                                </div>
+                                <div class="mob-card-metrics">
+                                    <span class="mob-metric-lbl">Target Capital</span>
+                                    <strong class="mob-metric-val tabular-nums">{{ essentialsService.runwayTargets().ideal | currency:'INR':'symbol':'1.0-0' }}</strong>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -456,7 +462,7 @@
                     </div>
 
                     <div class="detail-section">
-                        <div class="table-wrap">
+                        <div class="table-wrap desktop-only">
                             <table class="essentials-table">
                                 <thead>
                                     <tr>
@@ -484,6 +490,29 @@
                                     }
                                 </tbody>
                             </table>
+                        </div>
+
+                        <div class="unified-mobile-cards-list mobile-only">
+                            @for (item of fiMatrix; track item.rate) {
+                                @let isBracket = essentialsService.savingsRate() >= item.rate && essentialsService.savingsRate() < (item.rate + 10);
+                                <div class="unified-mobile-card essentials-mob-card" [class.is-active-row]="isBracket">
+                                    <div class="mob-card-header">
+                                        <div class="mob-title-stack">
+                                            <strong>{{ item.rate }}% Savings Rate</strong>
+                                            @if (isBracket) {
+                                                <span class="current-indicator-pill">Current Bracket</span>
+                                            }
+                                        </div>
+                                        <span class="impact-text" [class.high-impact]="item.rate >= 50">
+                                            {{ item.rate >= 60 ? 'Ultra Early FI' : (item.rate >= 40 ? 'Rapid Compounding' : 'Standard Path') }}
+                                        </span>
+                                    </div>
+                                    <div class="mob-card-metrics">
+                                        <span class="mob-metric-lbl">Working Years to FI</span>
+                                        <strong class="mob-metric-val tabular-nums">{{ item.years }} years</strong>
+                                    </div>
+                                </div>
+                            }
                         </div>
                     </div>
 
@@ -595,7 +624,7 @@
                     <div class="insurance-detail animate-fade-in">
                         <div class="detail-section">
                             <h4 class="sub-title">Health Coverage Quality Standards</h4>
-                            <div class="table-wrap">
+                            <div class="table-wrap desktop-only">
                                 <table class="essentials-table">
                                     <thead>
                                         <tr>
@@ -622,6 +651,42 @@
                                         </tr>
                                     </tbody>
                                 </table>
+                            </div>
+
+                            <div class="unified-mobile-cards-list mobile-only">
+                                <div class="unified-mobile-card essentials-mob-card">
+                                    <div class="mob-card-header">
+                                        <strong>Basic</strong>
+                                        <strong class="mob-metric-val tabular-nums">₹5.0 Lakhs</strong>
+                                    </div>
+                                    <div class="mob-sub">Minimum entry-level hospitalization</div>
+                                </div>
+
+                                <div class="unified-mobile-card essentials-mob-card" [class.is-active-row]="essentialsService.idealHealthCover() === 1000000">
+                                    <div class="mob-card-header">
+                                        <div class="mob-title-stack">
+                                            <strong>Gold Standard</strong>
+                                            @if (essentialsService.idealHealthCover() === 1000000) {
+                                                <span class="current-indicator-pill">Recommended</span>
+                                            }
+                                        </div>
+                                        <strong class="mob-metric-val tabular-nums">₹10.0 Lakhs</strong>
+                                    </div>
+                                    <div class="mob-sub">Solo individuals without dependents</div>
+                                </div>
+
+                                <div class="unified-mobile-card essentials-mob-card" [class.is-active-row]="essentialsService.idealHealthCover() === 2500000">
+                                    <div class="mob-card-header">
+                                        <div class="mob-title-stack">
+                                            <strong>Elite (Super Top-up)</strong>
+                                            @if (essentialsService.idealHealthCover() === 2500000) {
+                                                <span class="current-indicator-pill">Recommended</span>
+                                            }
+                                        </div>
+                                        <strong class="mob-metric-val tabular-nums">₹25.0+ Lakhs</strong>
+                                    </div>
+                                    <div class="mob-sub">Families with dependents &amp; critical care shield</div>
+                                </div>
                             </div>
                         </div>
 
@@ -753,9 +818,11 @@
                 </div>
 
                 <div class="modal-footer">
-                    <button class="btn btn-secondary" (click)="cancelEdit()" [disabled]="isSaving()">Cancel</button>
-                    <button class="btn btn-primary" (click)="saveEdit()" [disabled]="isSaving()">
-                        <span class="material-icons" *ngIf="!isSaving()">save</span>
+                    <button type="button" class="btn btn-secondary" (click)="cancelEdit()" [disabled]="isSaving()">Cancel</button>
+                    <button type="button" class="btn btn-emerald" (click)="saveEdit()" [disabled]="isSaving()">
+                        @if (!isSaving()) {
+                            <span class="material-icons">save</span>
+                        }
                         <span>{{ isSaving() ? 'Saving Profile...' : 'Save Configuration' }}</span>
                     </button>
                 </div>

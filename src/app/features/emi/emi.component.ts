@@ -13,11 +13,27 @@ import {
 import { TransactionService } from '../../services/transaction.service';
 import { TransactionType } from '../../models/finance.models';
 import { CompactNumberPipe } from '../../shared/pipes/compact-number.pipe';
+import {
+  PageControlBarComponent,
+  HeroSummaryCardComponent,
+  HeroMetricItem,
+  HeroMetricTone,
+  CustomSelectDirective,
+} from '../../shared/ui';
 
 @Component({
   selector: 'app-emi',
   standalone: true,
-  imports: [CommonModule, FormsModule, CurrencyPipe, DecimalPipe, CompactNumberPipe],
+  imports: [
+    CommonModule,
+    FormsModule,
+    CurrencyPipe,
+    DecimalPipe,
+    CompactNumberPipe,
+    PageControlBarComponent,
+    HeroSummaryCardComponent,
+    CustomSelectDirective,
+  ],
   templateUrl: './emi.component.html',
   styleUrls: ['./emi.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -546,6 +562,71 @@ export class EmiComponent {
     this.showAmortizationModal.set(false);
     this.selectedLoanForSchedule.set(null);
   }
+
+  readonly selectedLoanSchedule = computed<AmortizationScheduleEntry[]>(() => {
+    const loan = this.selectedLoanForSchedule();
+    return loan ? this.emiService.generateAmortizationSchedule(loan) : [];
+  });
+
+  readonly heroSummary = computed(() => {
+    const metrics = this.emiService.summaryMetrics();
+    const foir = this.emiService.foirMetrics();
+    const fmt = (val: number) => '₹' + Math.round(val || 0).toLocaleString('en-IN');
+
+    const next = metrics.nextUpcomingEmi;
+    const nextTone: HeroMetricTone = !next
+      ? 'muted'
+      : next.daysRemaining <= 5
+        ? 'negative'
+        : 'positive';
+
+    const foirTone: HeroMetricTone = !foir.isConfigured
+      ? 'muted'
+      : foir.status === 'healthy'
+        ? 'positive'
+        : foir.status === 'risky'
+          ? 'negative'
+          : 'default';
+
+    const items: HeroMetricItem[] = [
+      {
+        label: 'Outstanding Principal',
+        value: fmt(metrics.totalOutstandingBalance),
+        subValue: `Borrowed: ${fmt(metrics.totalOriginalPrincipal)}`,
+        tone: 'default',
+      },
+      {
+        label: 'Total Interest Cost',
+        value: fmt(metrics.totalInterestPayable),
+        subValue: `Paid so far: ${fmt(metrics.totalInterestPaid)}`,
+        tone: 'default',
+      },
+      {
+        label: 'Next Payment Due',
+        value: next ? fmt(next.amount) : '—',
+        subValue: next ? `${next.loanName} · ${next.dueDateStr}` : 'No active loans due',
+        tone: nextTone,
+      },
+      {
+        label: 'Debt-To-Income (FOIR)',
+        value: foir.isConfigured ? `${foir.foirPct}%` : 'Not Set',
+        subValue: foir.isConfigured
+          ? `${foir.status === 'healthy' ? 'Healthy' : foir.status === 'moderate' ? 'Moderate' : 'High Risk'} · Headroom ${fmt(foir.remainingBorrowingCapacity)}`
+          : 'Tap Configure FOIR',
+        tone: foirTone,
+        dashedUnderline: true,
+      },
+    ];
+
+    return {
+      mainAmount: `${fmt(metrics.totalMonthlyEmi)} / mo`,
+      count: `${metrics.totalActiveLoans} Active`,
+      subLabel: `Total Borrowed: ${fmt(metrics.totalOriginalPrincipal)} · ${Math.round(metrics.overallProgressPct)}% Overall Paid`,
+      items,
+      foir,
+      next,
+    };
+  });
 
   getAmortizationSchedule(loan: Loan): AmortizationScheduleEntry[] {
     return this.emiService.generateAmortizationSchedule(loan);

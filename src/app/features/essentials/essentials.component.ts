@@ -2,11 +2,24 @@ import { Component, inject, signal, computed, ChangeDetectionStrategy } from '@a
 import { CurrencyPipe, DecimalPipe, CommonModule } from '@angular/common';
 import { EssentialsService } from '../../services/essentials.service';
 import { FormsModule } from '@angular/forms';
+import {
+    PageControlBarComponent,
+    HeroSummaryCardComponent,
+    HeroMetricItem,
+    HeroMetricTone,
+} from '../../shared/ui';
 
 @Component({
     selector: 'app-essentials',
     standalone: true,
-    imports: [CommonModule, CurrencyPipe, DecimalPipe, FormsModule],
+    imports: [
+        CommonModule,
+        CurrencyPipe,
+        DecimalPipe,
+        FormsModule,
+        PageControlBarComponent,
+        HeroSummaryCardComponent,
+    ],
     templateUrl: './essentials.component.html',
     styleUrl: './essentials.component.scss',
     changeDetection: ChangeDetectionStrategy.OnPush,
@@ -56,10 +69,54 @@ export class EssentialsComponent {
 
     healthStatus = computed(() => {
         const score = this.essentialsService.healthScore();
-        if (score >= 9) return { label: 'Optimal', color: '#10B981', icon: 'auto_awesome', grade: 'A+' };
+        if (score >= 9) return { label: 'Optimal', color: '#00d09c', icon: 'auto_awesome', grade: 'A+' };
         if (score >= 7.5) return { label: 'Strong', color: '#3B82F6', icon: 'verified', grade: 'A' };
-        if (score >= 5) return { label: 'Stable', color: '#F59E0B', icon: 'check_circle', grade: 'B' };
-        return { label: 'Needs Focus', color: '#EF4444', icon: 'error', grade: 'C' };
+        if (score >= 5) return { label: 'Stable', color: '#d97706', icon: 'check_circle', grade: 'B' };
+        return { label: 'Needs Focus', color: '#eb5b3c', icon: 'error', grade: 'C' };
+    });
+
+    healthHeroTone = computed<HeroMetricTone>(() => {
+        const score = this.essentialsService.healthScore();
+        if (score >= 9) return 'teal';
+        if (score >= 7.5) return 'positive';
+        if (score >= 5) return 'default';
+        return 'negative';
+    });
+
+    healthMetrics = computed<HeroMetricItem[]>(() => {
+        const rw = this.essentialsService.runwayMonths();
+        const sr = this.essentialsService.savingsRate();
+        const fiPct = this.essentialsService.fiProgressPct();
+        const yrsFi = this.essentialsService.yearsToFI();
+        const burn = this.essentialsService.effectiveMonthlyExpense();
+        const est = this.essentialsService.isExpenseEstimated();
+
+        return [
+            {
+                label: 'Emergency Buffer',
+                value: `${rw.toFixed(1)} Mo`,
+                subValue: rw >= 12 ? 'Bulletproof' : (rw >= 6 ? 'Comfortable' : (rw >= 3 ? 'Moderate' : 'Risky')),
+                tone: rw >= 6 ? 'positive' : (rw >= 3 ? 'default' : 'negative'),
+            },
+            {
+                label: 'Savings Velocity',
+                value: `${Math.round(sr)}%`,
+                subValue: sr >= 50 ? 'Elite' : (sr >= 30 ? 'Solid' : 'Needs Focus'),
+                tone: sr >= 40 ? 'positive' : (sr >= 20 ? 'default' : 'negative'),
+            },
+            {
+                label: 'FI Target Progress',
+                value: `${fiPct.toFixed(1)}%`,
+                subValue: yrsFi === 0 ? 'Achieved' : (Number.isFinite(yrsFi) ? `${Math.round(yrsFi)} yrs left` : '∞ yrs left'),
+                tone: 'teal',
+            },
+            {
+                label: 'Monthly Burn',
+                value: `₹${Math.round(burn).toLocaleString('en-IN')}`,
+                subValue: est ? 'Est. Baseline' : 'Active Rate',
+                tone: 'muted',
+            },
+        ];
     });
 
     startEdit() {
