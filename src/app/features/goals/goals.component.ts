@@ -1,6 +1,13 @@
 import { Component, inject, signal, computed, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import {
+  PageControlBarComponent,
+  HeroSummaryCardComponent,
+  HeroMetricItem,
+  CustomSelectDirective,
+  EmptyStateComponent,
+} from '../../shared/ui';
 import { GoalService } from '../../services/goal.service';
 import { AssetService } from '../../services/asset.service';
 import { SipService } from '../../services/sip.service';
@@ -17,7 +24,14 @@ import { Sip } from '../../models/sip.models';
 @Component({
   selector: 'app-goals',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [
+    CommonModule,
+    FormsModule,
+    PageControlBarComponent,
+    HeroSummaryCardComponent,
+    CustomSelectDirective,
+    EmptyStateComponent,
+  ],
   templateUrl: './goals.component.html',
   styleUrl: './goals.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -42,7 +56,70 @@ export class GoalsComponent {
   ];
 
   selectedCategory = signal<string>('All');
+  selectedStatus = signal<'All' | 'In Progress' | 'Needs Boost' | 'Achieved'>('All');
+  sortBy = signal<'priority' | 'progress' | 'targetDate' | 'targetAmount' | 'remaining'>('priority');
   searchQuery = signal<string>('');
+  hideAmounts = signal<boolean>(false);
+
+  toggleHideAmounts() {
+    this.hideAmounts.update((v) => !v);
+  }
+
+  clearFilters() {
+    this.searchQuery.set('');
+    this.selectedCategory.set('All');
+    this.selectedStatus.set('All');
+  }
+
+  readonly statusCounts = computed(() => {
+    const all = this.goalService.goalsWithProgress();
+    return {
+      all: all.length,
+      inProgress: all.filter((g) => g.status === 'In Progress').length,
+      needsBoost: all.filter((g) => g.status === 'Needs Boost').length,
+      achieved: all.filter((g) => g.status === 'Achieved').length,
+    };
+  });
+
+  readonly heroMainAmount = computed(() => {
+    const amt = Math.round(this.goalService.summaryMetrics().totalAccumulatedAmount || 0);
+    return `₹${amt.toLocaleString('en-IN')}`;
+  });
+
+  readonly heroSubLabel = computed(() => {
+    const m = this.goalService.summaryMetrics();
+    return `${m.achievedGoals} of ${m.totalGoals} goals achieved`;
+  });
+
+  readonly heroMetrics = computed<HeroMetricItem[]>(() => {
+    const m = this.goalService.summaryMetrics();
+    const remainingGap = Math.max(0, (m.totalTargetAmount || 0) - (m.totalAccumulatedAmount || 0));
+    return [
+      {
+        label: 'Total Target Capital',
+        value: `₹${Math.round(m.totalTargetAmount || 0).toLocaleString('en-IN')}`,
+        subValue: `Across ${m.totalGoals} milestones`,
+      },
+      {
+        label: 'Overall Progress',
+        value: `${m.overallProgressPct}%`,
+        subValue: `${m.achievedGoals} achieved`,
+        tone: m.overallProgressPct >= 50 ? 'teal' : 'default',
+        maskable: false,
+      },
+      {
+        label: 'Monthly SIP Allocation',
+        value: `₹${Math.round(m.totalMonthlySipAllocated || 0).toLocaleString('en-IN')}/mo`,
+        subValue: 'Active auto-investments',
+        tone: 'positive',
+      },
+      {
+        label: 'Remaining Gap',
+        value: `₹${Math.round(remainingGap).toLocaleString('en-IN')}`,
+        subValue: `${m.activeGoals} active goals`,
+      },
+    ];
+  });
 
   // ── Modals State ──
   showAddEditModal = signal<boolean>(false);
@@ -93,14 +170,20 @@ export class GoalsComponent {
     this.formTargetDate = future.toISOString().split('T')[0];
   }
 
-  // ── Filtered Goals ──
+  // ── Filtered & Sorted Goals ──
   readonly filteredGoals = computed<GoalWithProgress[]>(() => {
     let list = this.goalService.goalsWithProgress();
     const cat = this.selectedCategory();
+    const status = this.selectedStatus();
     const q = this.searchQuery().toLowerCase().trim();
+    const sort = this.sortBy();
 
     if (cat !== 'All') {
       list = list.filter((g) => g.category === cat);
+    }
+
+    if (status !== 'All') {
+      list = list.filter((g) => g.status === status);
     }
 
     if (q) {
@@ -112,7 +195,26 @@ export class GoalsComponent {
       );
     }
 
-    return list;
+    const priorityRank: Record<string, number> = { High: 0, Medium: 1, Low: 2 };
+
+    return list.slice().sort((a, b) => {
+      switch (sort) {
+        case 'progress':
+          return b.progressPct - a.progressPct;
+        case 'targetDate':
+          return (a.targetDate || '9999-12-31').localeCompare(b.targetDate || '9999-12-31');
+        case 'targetAmount':
+          return b.targetAmount - a.targetAmount;
+        case 'remaining':
+          return b.remainingAmount - a.remainingAmount;
+        case 'priority':
+        default: {
+          const pDiff = (priorityRank[a.priority] ?? 9) - (priorityRank[b.priority] ?? 9);
+          if (pDiff !== 0) return pDiff;
+          return (a.targetDate || '9999-12-31').localeCompare(b.targetDate || '9999-12-31');
+        }
+      }
+    });
   });
 
   // ── Mapping Modal Computed Filters (Hiding items mapped to other goals) ──

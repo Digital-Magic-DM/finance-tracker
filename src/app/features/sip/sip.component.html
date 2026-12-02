@@ -1,142 +1,149 @@
 <div class="sip-page">
-  <!-- ── Top Dashboard Bar (Primary UI) ── -->
-  <div class="sip-topbar">
-    <div class="topbar-title-group">
-      <h1 class="sip-heading">SIPs &amp; Auto-Invest</h1>
-      <p class="sip-subheading">
-        <span class="subheading-desc">Automated wealth creation &amp; recurring investment schedules</span>
-      </p>
-    </div>
-
-    <div class="topbar-actions">
-      <!-- Add SIP Button -->
-      <button class="btn btn-primary btn-sm add-main-btn" (click)="openAddModal()" title="Set Up New SIP">
+  <!-- ── Unified Page Control Bar ── -->
+  <app-page-control-bar
+    title="SIPs & Auto-Invest"
+    subtitle="Automated wealth creation & recurring investment schedules"
+    [badge]="sipService.summaryMetrics().totalActiveSips + ' active'"
+    [showSearch]="true"
+    searchPlaceholder="Search plans (e.g. Parag Parikh, Nifty 50, Folio)..."
+    [searchQuery]="searchQuery()"
+    (searchQueryChange)="onSearchQueryChange($event)">
+    <div bar-actions class="sip-bar-actions">
+      <button
+        type="button"
+        class="btn btn-emerald btn-sm add-sip-btn"
+        (click)="openAddModal()"
+        title="Set Up New SIP">
         <span class="plus-icon">+</span>
         <span class="btn-text">Add SIP</span>
       </button>
 
-      <!-- Export Statements Dropdown -->
-      <div class="export-dropdown-wrapper" (click)="$event.stopPropagation()">
-        <button
-          class="btn btn-ghost btn-sm action-tool-btn"
-          (click)="toggleExportDropdown($event)"
-          title="Export statements">
-          <span class="material-icons sm-icon">arrow_upward</span>
-          <span class="btn-text">Export</span>
-          <span class="material-icons dropdown-caret">expand_more</span>
-        </button>
-        @if (showExportDropdown()) {
-          <div class="export-menu shadow-lg">
-            <button class="export-item" (click)="exportStatement('pdf'); closeExportDropdown()">
-              <span class="material-icons sm-icon">picture_as_pdf</span>
-              <div class="export-info">
-                <span class="export-title">PDF Statement</span>
-                <span class="export-sub">Official statement &amp; audit trail</span>
-              </div>
-            </button>
-            <button class="export-item" (click)="exportStatement('excel'); closeExportDropdown()">
-              <span class="material-icons sm-icon">table_view</span>
-              <div class="export-info">
-                <span class="export-title">Excel Spreadsheet (.xlsx)</span>
-                <span class="export-sub">Active SIPs &amp; ledger history</span>
-              </div>
-            </button>
-            <button class="export-item" (click)="exportCsv(); closeExportDropdown()">
-              <span class="material-icons sm-icon">file_download</span>
-              <div class="export-info">
-                <span class="export-title">CSV Data (.csv)</span>
-                <span class="export-sub">Raw spreadsheet format</span>
-              </div>
-            </button>
-          </div>
-        }
-      </div>
+      <button
+        type="button"
+        class="btn btn-ghost btn-sm action-tool-btn"
+        [appFloatingMenu]="exportMenuTpl"
+        menuPlacement="bottom-end"
+        #exportMenu="appFloatingMenu"
+        [class.is-active]="exportMenu.isOpen()"
+        title="Export statements">
+        <span class="material-icons sm-icon">arrow_upward</span>
+        <span class="btn-text">Export</span>
+        <span class="material-icons dropdown-caret" [class.is-open]="exportMenu.isOpen()">expand_more</span>
+      </button>
     </div>
-  </div>
+  </app-page-control-bar>
 
-  <!-- ── KPI Stats Grid (Strict 4-Box Primary UI) ── -->
-  <div class="stats-grid">
-    <div class="card stat-card">
-      <div class="material-icons stat-icon">payments</div>
-      <p class="stat-label">Monthly SIP Outflow</p>
-      <div class="stat-value">₹{{ sipService.summaryMetrics().totalMonthlyCommitment | number:'1.0-0' }}</div>
-      <div class="stat-change text-muted">Across {{ sipService.summaryMetrics().totalActiveSips }} active plans</div>
-    </div>
-
-    <div class="card stat-card">
-      <div class="material-icons stat-icon">account_balance_wallet</div>
-      <p class="stat-label">Confirmed Invested</p>
-      <div class="stat-value">₹{{ sipService.summaryMetrics().totalInvested | number:'1.0-0' }}</div>
-      <div class="stat-change text-muted">{{ sipService.summaryMetrics().totalConfirmedInstallments }} confirmed allotments</div>
-    </div>
-
-    <div class="card stat-card">
-      <div class="material-icons stat-icon">event_upcoming</div>
-      <p class="stat-label">Next Debit</p>
-      @if (sipService.summaryMetrics().nextUpcomingSip; as nextSip) {
-        <div class="stat-value">₹{{ nextSip.amount | number:'1.0-0' }}</div>
-        <div class="stat-change" [class.text-amber]="nextSip.daysRemaining <= 3">
-          {{ nextSip.sipName }} · {{ nextSip.daysRemaining === 0 ? 'Debiting Today' : ('in ' + nextSip.daysRemaining + 'd') }}
+  <ng-template #exportMenuTpl let-close="close">
+    <div class="floating-menu-panel export-floating-panel" role="menu">
+      <div class="floating-menu-header">Export SIP Statements</div>
+      <button
+        type="button"
+        class="floating-menu-item export-floating-item"
+        role="menuitem"
+        (click)="exportStatement('pdf'); close()">
+        <span class="material-icons">picture_as_pdf</span>
+        <div class="export-info">
+          <span class="export-title">PDF Statement</span>
+          <span class="export-sub">Official statement &amp; audit trail</span>
         </div>
-      } @else {
-        <div class="stat-value">—</div>
-        <div class="stat-change text-muted">All active plans up-to-date</div>
-      }
+      </button>
+      <button
+        type="button"
+        class="floating-menu-item export-floating-item"
+        role="menuitem"
+        (click)="exportStatement('excel'); close()">
+        <span class="material-icons">table_view</span>
+        <div class="export-info">
+          <span class="export-title">Excel Spreadsheet (.xlsx)</span>
+          <span class="export-sub">Active SIPs &amp; ledger history</span>
+        </div>
+      </button>
+      <button
+        type="button"
+        class="floating-menu-item export-floating-item"
+        role="menuitem"
+        (click)="exportCsv(); close()">
+        <span class="material-icons">file_download</span>
+        <div class="export-info">
+          <span class="export-title">CSV Data (.csv)</span>
+          <span class="export-sub">Raw spreadsheet format</span>
+        </div>
+      </button>
     </div>
+  </ng-template>
 
-    <div class="card stat-card">
-      <div class="material-icons stat-icon">autorenew</div>
-      <p class="stat-label">Active Auto-Invest</p>
-      <div class="stat-value">{{ sipService.summaryMetrics().totalActiveSips }} Plans</div>
-      <div class="stat-change text-muted">
-        @if (sipService.summaryMetrics().totalPendingAllotments > 0) {
-          <span class="text-amber" style="cursor: pointer;" (click)="activeTab.set('reconcile')">
-            {{ sipService.summaryMetrics().totalPendingAllotments }} pending verification →
-          </span>
-        } @else {
-          {{ sipService.sips().length }} total registered
-        }
-      </div>
-    </div>
-  </div>
+  <!-- ── Unified Hero Summary Card ── -->
+  <app-hero-summary-card
+    label="Monthly SIP Commitment"
+    [count]="sipService.summaryMetrics().totalActiveSips + ' active'"
+    [mainAmount]="heroMainAmount()"
+    [subLabel]="heroSubLabel()"
+    [metrics]="heroMetrics()"
+    [columns]="3"
+    [hideAmounts]="hideAmounts()"
+    (hideAmountsToggle)="toggleHideAmounts()">
+    @if (sipService.summaryMetrics().totalPendingAllotments > 0) {
+      <button
+        hero-actions
+        type="button"
+        class="btn-hero-pending"
+        (click)="activeTab.set('reconcile')"
+        title="Review allotments pending verification">
+        <span class="material-icons">verified</span>
+        <span>{{ sipService.summaryMetrics().totalPendingAllotments }} Pending</span>
+      </button>
+    }
+  </app-hero-summary-card>
 
-  <!-- ── Segmented Navigation Bar (Primary UI) ── -->
-  <div class="market-segment-bar">
+  <!-- ── Unified Segment Tabs ── -->
+  <div class="unified-pill-group sip-segment-tabs" role="tablist" aria-label="SIP Sections">
     <button
-      class="market-tab"
+      type="button"
+      class="unified-pill-btn"
       [class.active]="activeTab() === 'active'"
-      (click)="activeTab.set('active')">
-      <span class="material-icons">format_list_bulleted</span>
+      (click)="activeTab.set('active')"
+      role="tab"
+      [attr.aria-selected]="activeTab() === 'active'">
+      <span class="material-icons tab-icon">format_list_bulleted</span>
       <span>Active Plans</span>
-      <span class="m-count">{{ filteredSips().length }}</span>
+      <span class="tab-badge">{{ filteredSips().length }}</span>
     </button>
 
     <button
-      class="market-tab"
+      type="button"
+      class="unified-pill-btn"
       [class.active]="activeTab() === 'reconcile'"
-      (click)="activeTab.set('reconcile')">
-      <span class="material-icons">verified</span>
+      (click)="activeTab.set('reconcile')"
+      role="tab"
+      [attr.aria-selected]="activeTab() === 'reconcile'">
+      <span class="material-icons tab-icon">verified</span>
       <span>Verification &amp; Ledger</span>
       @if (sipService.summaryMetrics().totalPendingAllotments > 0) {
-        <span class="m-count count-amber">
+        <span class="tab-badge badge-amber">
           {{ sipService.summaryMetrics().totalPendingAllotments }}
         </span>
       }
     </button>
 
     <button
-      class="market-tab"
+      type="button"
+      class="unified-pill-btn"
       [class.active]="activeTab() === 'calendar'"
-      (click)="activeTab.set('calendar')">
-      <span class="material-icons">calendar_month</span>
+      (click)="activeTab.set('calendar')"
+      role="tab"
+      [attr.aria-selected]="activeTab() === 'calendar'">
+      <span class="material-icons tab-icon">calendar_month</span>
       <span>Market Holidays</span>
     </button>
 
     <button
-      class="market-tab"
+      type="button"
+      class="unified-pill-btn"
       [class.active]="activeTab() === 'calculator'"
-      (click)="activeTab.set('calculator')">
-      <span class="material-icons">calculate</span>
+      (click)="activeTab.set('calculator')"
+      role="tab"
+      [attr.aria-selected]="activeTab() === 'calculator'">
+      <span class="material-icons tab-icon">calculate</span>
       <span>SIP Calculator</span>
     </button>
   </div>
@@ -146,51 +153,48 @@
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   @if (activeTab() === 'active') {
     <div class="tab-content active-sips-view">
-      <!-- Search & Toolbar Row (Primary UI) -->
-      <div class="assets-toolbar-row sip-toolbar-row">
-        <div class="search-box-wrap">
-          <span class="material-icons search-icon">search</span>
-          <input
-            type="text"
-            class="search-input"
-            placeholder="Search plans (e.g. Parag Parikh, Nifty 50, Folio)..."
-            [ngModel]="searchQuery()"
-            (ngModelChange)="searchQuery.set($event)" />
-          @if (searchQuery()) {
-            <button class="clear-search-btn" (click)="searchQuery.set('')" title="Clear">
-              <span class="material-icons">close</span>
+      <!-- Category Filter Chips + Desktop View Toggle -->
+      <div class="sip-filter-strip">
+        <div class="unified-pill-group is-chips category-chips-bar">
+          <button
+            type="button"
+            class="unified-pill-btn is-chip"
+            [class.active]="selectedCategory() === 'All'"
+            (click)="selectedCategory.set('All')">
+            All ({{ sipService.sips().length }})
+          </button>
+          @for (cat of sipCategories; track cat) {
+            <button
+              type="button"
+              class="unified-pill-btn is-chip"
+              [class.active]="selectedCategory() === cat"
+              (click)="selectedCategory.set(cat)">
+              <span class="material-icons chip-icon">{{ SIP_CONFIG[cat].icon }}</span>
+              <span>{{ SIP_CONFIG[cat].label }}</span>
             </button>
           }
         </div>
 
-        <div class="toolbar-actions">
+        <div class="view-mode-pill-group desktop-only" role="group" aria-label="View Mode">
           <button
-            class="btn btn-ghost btn-sm view-mode-btn action-tool-btn"
-            (click)="viewMode.set(viewMode() === 'cards' ? 'table' : 'cards')"
-            [title]="viewMode() === 'cards' ? 'Switch to Table View' : 'Switch to Card View'">
-            <span class="material-icons sm-icon">{{ viewMode() === 'cards' ? 'table_chart' : 'dashboard' }}</span>
-            <span class="btn-text">{{ viewMode() === 'cards' ? 'Table View' : 'Card View' }}</span>
+            type="button"
+            class="view-pill-btn"
+            [class.active]="viewMode() === 'cards'"
+            (click)="viewMode.set('cards')"
+            title="Card View">
+            <span class="material-icons sm-icon">dashboard</span>
+            <span class="btn-text">Cards</span>
+          </button>
+          <button
+            type="button"
+            class="view-pill-btn"
+            [class.active]="viewMode() === 'table'"
+            (click)="viewMode.set('table')"
+            title="Table View">
+            <span class="material-icons sm-icon">table_chart</span>
+            <span class="btn-text">Table</span>
           </button>
         </div>
-      </div>
-
-      <!-- Category Filter Chips -->
-      <div class="category-chips-bar">
-        <button
-          class="chip-btn"
-          [class.active]="selectedCategory() === 'All'"
-          (click)="selectedCategory.set('All')">
-          All ({{ sipService.sips().length }})
-        </button>
-        @for (cat of sipCategories; track cat) {
-          <button
-            class="chip-btn"
-            [class.active]="selectedCategory() === cat"
-            (click)="selectedCategory.set(cat)">
-            <span class="material-icons chip-icon">{{ SIP_CONFIG[cat].icon }}</span>
-            <span>{{ SIP_CONFIG[cat].label }}</span>
-          </button>
-        }
       </div>
 
       <!-- ── Urgent Notice (< 3 Days) ── -->
@@ -200,17 +204,21 @@
           <div class="urgent-content">
             <span class="material-icons urgent-icon">notification_important</span>
             <div class="urgent-text">
-              <span class="urgent-title">Upcoming Debit:</span>
-              <span class="urgent-desc"><strong>{{ urgent.sip.name }}</strong> ({{ urgent.sip.amount | currency:'INR':'symbol':'1.0-0' }}) on {{ formatDateStr(urgent.sip.nextExecutionDate) }}</span>
+              <span class="urgent-title">Upcoming Debit</span>
+              <span class="urgent-desc">
+                <strong>{{ urgent.sip.name }}</strong>
+                (<span class="tabular-nums">{{ urgent.sip.amount | currency:'INR':'symbol':'1.0-0' }}</span>)
+                on {{ formatDateStr(urgent.sip.nextExecutionDate) }}
+              </span>
               <span class="urgent-countdown-pill">{{ urgent.workingDays === 0 ? 'Today' : urgent.workingDays + 'd left' }}</span>
             </div>
           </div>
           <div class="urgent-actions">
-            <button class="btn btn-sm btn-secondary" (click)="openSkipModal(urgent.sip)">
+            <button type="button" class="btn btn-sm btn-secondary" (click)="openSkipModal(urgent.sip)">
               <span class="material-icons sm-icon">skip_next</span>
               <span>Skip Month</span>
             </button>
-            <button class="icon-btn" (click)="dismissUrgentNotice(urgent.sip.id)" title="Dismiss">
+            <button type="button" class="icon-btn" (click)="dismissUrgentNotice(urgent.sip.id)" title="Dismiss" aria-label="Dismiss notice">
               <span class="material-icons">close</span>
             </button>
           </div>
@@ -223,7 +231,6 @@
           <div class="sips-grid">
             @for (sip of filteredSips(); track sip.id) {
               <div class="sip-card" [class.paused]="sip.status === 'Paused'">
-                <!-- Top Line: Category & Status -->
                 <div class="card-top-line">
                   <div class="category-group">
                     <span class="category-icon material-icons">{{ SIP_CONFIG[sip.category].icon }}</span>
@@ -234,11 +241,12 @@
                     }
                     @if (getGoalInfo(sip); as goal) {
                       <span class="meta-dot">·</span>
-                      <span class="goal-icon-badge" 
-                            [style.color]="goal.color" 
-                            [style.background]="goal.color + '18'" 
-                            [style.borderColor]="goal.color + '38'" 
-                            [title]="'Powering Goal: ' + goal.name">
+                      <span
+                        class="goal-icon-badge"
+                        [style.color]="goal.color"
+                        [style.background]="goal.color + '18'"
+                        [style.borderColor]="goal.color + '38'"
+                        [title]="'Powering Goal: ' + goal.name">
                         <span class="material-icons goal-badge-icon">{{ goal.icon }}</span>
                       </span>
                     }
@@ -250,7 +258,6 @@
                   </div>
                 </div>
 
-                <!-- Main Line: Scheme Name & Amount -->
                 <div class="card-main-line">
                   <div class="scheme-info">
                     <h3 class="scheme-name" [title]="sip.name">{{ sip.name }}</h3>
@@ -262,13 +269,12 @@
                       </div>
                     }
                   </div>
-                  <div class="amount-box">
+                  <div class="amount-box tabular-nums">
                     <span class="amount-value">{{ sip.amount | currency:'INR':'symbol':'1.0-0' }}</span>
                     <span class="frequency-tag">/ {{ sip.frequency }}</span>
                   </div>
                 </div>
 
-                <!-- Next Debit Info Line -->
                 <div class="card-debit-line">
                   <div class="debit-date-box">
                     <span class="material-icons debit-icon">event</span>
@@ -277,7 +283,7 @@
                     <span class="debit-sub">(Day {{ sip.sipDay }})</span>
                     @let res = calendarService.resolveTradingDay(sip.nextExecutionDate || '');
                     @if (res.wasShifted) {
-                      <span class="holiday-note" [title]="res.reason">· Rollover to {{ formatDateStr(res.executionDate) }} (Holiday)</span>
+                      <span class="holiday-note" [title]="res.reason">· Rollover to {{ formatDateStr(res.executionDate) }}</span>
                     }
                   </div>
                   @if (sip.stepUp?.enabled) {
@@ -288,8 +294,7 @@
                   }
                 </div>
 
-                <!-- Summary Stats Line: Invested, Units, Installments -->
-                <div class="card-stats-line">
+                <div class="card-stats-line tabular-nums">
                   <div class="stat-item">
                     <span class="stat-name">Invested:</span>
                     <span class="stat-data">{{ (sip.totalInvested || 0) | currency:'INR':'symbol':'1.0-0' }}</span>
@@ -304,29 +309,28 @@
                   </div>
                 </div>
 
-                <!-- Card Action Footer -->
                 <div class="card-footer-actions">
                   <div class="btn-group-left">
-                    <button class="btn btn-ghost btn-sm action-tool-btn" (click)="openScheduleModal(sip)" title="12-Month Schedule">
+                    <button type="button" class="btn btn-ghost btn-sm action-tool-btn" (click)="openScheduleModal(sip)" title="12-Month Schedule">
                       <span class="material-icons sm-icon">calendar_today</span>
                       <span class="btn-text">Schedule</span>
                     </button>
-                    <button class="btn btn-ghost btn-sm action-tool-btn" (click)="openHistoryModal(sip)" title="Installment History">
+                    <button type="button" class="btn btn-ghost btn-sm action-tool-btn" (click)="openHistoryModal(sip)" title="Installment History">
                       <span class="material-icons sm-icon">history</span>
                       <span class="btn-text">History</span>
                     </button>
                   </div>
                   <div class="btn-group-right">
-                    <button class="icon-btn" (click)="openSkipModal(sip)" [disabled]="sip.status !== 'Active'" title="Skip this month">
+                    <button type="button" class="icon-btn" (click)="openSkipModal(sip)" [disabled]="sip.status !== 'Active'" title="Skip this month">
                       <span class="material-icons">skip_next</span>
                     </button>
-                    <button class="icon-btn" (click)="openEditModal(sip)" title="Edit SIP">
+                    <button type="button" class="icon-btn" (click)="openEditModal(sip)" title="Edit SIP">
                       <span class="material-icons">edit</span>
                     </button>
-                    <button class="icon-btn" (click)="togglePause(sip)" [title]="sip.status === 'Active' ? 'Pause SIP' : 'Resume SIP'">
+                    <button type="button" class="icon-btn" (click)="togglePause(sip)" [title]="sip.status === 'Active' ? 'Pause SIP' : 'Resume SIP'">
                       <span class="material-icons">{{ sip.status === 'Active' ? 'pause' : 'play_arrow' }}</span>
                     </button>
-                    <button class="icon-btn btn-delete" (click)="deleteSip(sip)" title="Delete SIP">
+                    <button type="button" class="icon-btn btn-delete" (click)="deleteSip(sip)" title="Delete SIP">
                       <span class="material-icons">delete</span>
                     </button>
                   </div>
@@ -335,8 +339,8 @@
             }
           </div>
         } @else {
-          <!-- ── Table View ── -->
-          <div class="table-container">
+          <!-- ── Desktop Table View ── -->
+          <div class="table-container desktop-only">
             <table class="data-table">
               <thead>
                 <tr>
@@ -388,7 +392,7 @@
                       <span class="material-icons sort-icon">{{ getSortIcon('status') }}</span>
                     </span>
                   </th>
-                  <th class="text-right" style="width: 140px;">Actions</th>
+                  <th class="text-right" style="width: 168px;">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -397,13 +401,14 @@
                     <td>
                       <div class="fund-cell">
                         <div class="fund-title-row">
-                          <span class="fund-name font-semibold">{{ sip.name }}</span>
+                          <span class="fund-name fw-semibold">{{ sip.name }}</span>
                           @if (getGoalInfo(sip); as goal) {
-                            <span class="goal-icon-badge" 
-                                  [style.color]="goal.color" 
-                                  [style.background]="goal.color + '18'" 
-                                  [style.borderColor]="goal.color + '38'" 
-                                  [title]="'Powering Goal: ' + goal.name">
+                            <span
+                              class="goal-icon-badge"
+                              [style.color]="goal.color"
+                              [style.background]="goal.color + '18'"
+                              [style.borderColor]="goal.color + '38'"
+                              [title]="'Powering Goal: ' + goal.name">
                               <span class="material-icons goal-badge-icon">{{ goal.icon }}</span>
                             </span>
                           }
@@ -417,17 +422,17 @@
                     </td>
                     <td><span class="code-pill">{{ sip.schemeCode || '—' }}</span></td>
                     <td>
-                      <div class="amount-cell">
+                      <div class="amount-cell tabular-nums">
                         <strong>{{ sip.amount | currency:'INR':'symbol':'1.0-0' }}</strong>
                         @if (sip.stepUp?.enabled) {
-                          <span class="step-up-mini">+{{ sip.stepUp?.value }}%</span>
+                          <span class="step-up-mini">+{{ sip.stepUp?.value }}{{ sip.stepUp?.type === 'percentage' ? '%' : '₹' }}</span>
                         }
                       </div>
                     </td>
                     <td>{{ sip.frequency }}</td>
-                    <td>{{ sip.sipDay }}th of month</td>
-                    <td><span class="next-date font-semibold">{{ formatDateStr(sip.nextExecutionDate) }}</span></td>
-                    <td><span class="font-semibold">{{ (sip.totalInvested || 0) | currency:'INR':'symbol':'1.0-0' }}</span></td>
+                    <td class="tabular-nums">{{ getOrdinal(sip.sipDay) }}</td>
+                    <td><span class="next-date fw-semibold">{{ formatDateStr(sip.nextExecutionDate) }}</span></td>
+                    <td><span class="fw-semibold tabular-nums">{{ (sip.totalInvested || 0) | currency:'INR':'symbol':'1.0-0' }}</span></td>
                     <td>
                       <span class="status-pill" [class.active]="sip.status === 'Active'" [class.paused]="sip.status === 'Paused'">
                         {{ sip.status }}
@@ -435,22 +440,22 @@
                     </td>
                     <td class="text-right">
                       <div class="action-buttons-cell">
-                        <button class="icon-btn" (click)="openScheduleModal(sip)" title="12-Month Schedule">
+                        <button type="button" class="icon-btn" (click)="openScheduleModal(sip)" title="12-Month Schedule">
                           <span class="material-icons">event</span>
                         </button>
-                        <button class="icon-btn" (click)="openHistoryModal(sip)" title="History">
+                        <button type="button" class="icon-btn" (click)="openHistoryModal(sip)" title="History">
                           <span class="material-icons">history</span>
                         </button>
-                        <button class="icon-btn" (click)="openEditModal(sip)" title="Edit">
+                        <button type="button" class="icon-btn" (click)="openEditModal(sip)" title="Edit">
                           <span class="material-icons">edit</span>
                         </button>
-                        <button class="icon-btn" (click)="openSkipModal(sip)" [disabled]="sip.status !== 'Active'" title="Skip this month">
+                        <button type="button" class="icon-btn" (click)="openSkipModal(sip)" [disabled]="sip.status !== 'Active'" title="Skip this month">
                           <span class="material-icons sm-icon">skip_next</span>
                         </button>
-                        <button class="icon-btn" (click)="togglePause(sip)" [title]="sip.status === 'Active' ? 'Pause' : 'Resume'">
+                        <button type="button" class="icon-btn" (click)="togglePause(sip)" [title]="sip.status === 'Active' ? 'Pause' : 'Resume'">
                           <span class="material-icons">{{ sip.status === 'Active' ? 'pause' : 'play_arrow' }}</span>
                         </button>
-                        <button class="icon-btn btn-delete" (click)="deleteSip(sip)" title="Delete Plan">
+                        <button type="button" class="icon-btn btn-delete" (click)="deleteSip(sip)" title="Delete Plan">
                           <span class="material-icons sm-icon">delete</span>
                         </button>
                       </div>
@@ -460,67 +465,137 @@
               </tbody>
             </table>
           </div>
+
+          <!-- ── Mobile Stacked Cards (Active Table Mode) ── -->
+          <div class="unified-mobile-cards-list mobile-only">
+            @for (sip of filteredSips(); track sip.id) {
+              <div class="unified-mobile-card sip-mobile-card" [class.is-paused]="sip.status === 'Paused'">
+                <div class="mob-card-header">
+                  <div class="mob-title-wrap">
+                    <div class="mob-badge-row">
+                      <span class="mob-cat-label">{{ SIP_CONFIG[sip.category].label }}</span>
+                      @if (sip.schemeCode) {
+                        <span class="code-pill">{{ sip.schemeCode }}</span>
+                      }
+                      @if (getGoalInfo(sip); as goal) {
+                        <span
+                          class="goal-icon-badge"
+                          [style.color]="goal.color"
+                          [style.background]="goal.color + '18'"
+                          [style.borderColor]="goal.color + '38'"
+                          [title]="'Powering Goal: ' + goal.name">
+                          <span class="material-icons goal-badge-icon">{{ goal.icon }}</span>
+                        </span>
+                      }
+                    </div>
+                    <h4 class="mob-card-title">{{ sip.name }}</h4>
+                    @if (sip.fundHouse) {
+                      <span class="mob-card-sub">{{ sip.fundHouse }}</span>
+                    }
+                  </div>
+                  <div class="mob-amount-col tabular-nums">
+                    <span class="mob-amount">{{ sip.amount | currency:'INR':'symbol':'1.0-0' }}</span>
+                    <span class="status-pill" [class.active]="sip.status === 'Active'" [class.paused]="sip.status === 'Paused'">
+                      {{ sip.status }}
+                    </span>
+                  </div>
+                </div>
+
+                <div class="mob-card-metrics tabular-nums">
+                  <div class="mob-metric">
+                    <span class="mob-metric-lbl">Next Trading</span>
+                    <span class="mob-metric-val">{{ formatDateStr(sip.nextExecutionDate) }}</span>
+                  </div>
+                  <div class="mob-metric">
+                    <span class="mob-metric-lbl">Debit Day</span>
+                    <span class="mob-metric-val">{{ getOrdinal(sip.sipDay) }} · {{ sip.frequency }}</span>
+                  </div>
+                  <div class="mob-metric">
+                    <span class="mob-metric-lbl">Invested</span>
+                    <span class="mob-metric-val text-success">{{ (sip.totalInvested || 0) | currency:'INR':'symbol':'1.0-0' }}</span>
+                  </div>
+                </div>
+
+                <div class="mob-card-footer">
+                  <div class="mob-footer-left">
+                    <button type="button" class="btn btn-ghost btn-xs mob-action-pill" (click)="openScheduleModal(sip)">
+                      <span class="material-icons">event</span>
+                      <span>Schedule</span>
+                    </button>
+                    <button type="button" class="btn btn-ghost btn-xs mob-action-pill" (click)="openHistoryModal(sip)">
+                      <span class="material-icons">history</span>
+                      <span>History</span>
+                    </button>
+                  </div>
+                  <div class="mob-footer-icons">
+                    <button type="button" class="icon-btn" (click)="openSkipModal(sip)" [disabled]="sip.status !== 'Active'" title="Skip this month">
+                      <span class="material-icons">skip_next</span>
+                    </button>
+                    <button type="button" class="icon-btn" (click)="openEditModal(sip)" title="Edit">
+                      <span class="material-icons">edit</span>
+                    </button>
+                    <button type="button" class="icon-btn" (click)="togglePause(sip)" [title]="sip.status === 'Active' ? 'Pause' : 'Resume'">
+                      <span class="material-icons">{{ sip.status === 'Active' ? 'pause' : 'play_arrow' }}</span>
+                    </button>
+                    <button type="button" class="icon-btn btn-delete" (click)="deleteSip(sip)" title="Delete">
+                      <span class="material-icons">delete</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
         }
       } @else {
-        <!-- ── Empty State ── -->
-        <div class="card empty-state-card">
-          <div class="empty-icon-circle">
-            <span class="material-icons">autorenew</span>
-          </div>
-          <h3>No SIP Plans Found</h3>
-          <p>
-            @if (searchQuery() || selectedCategory() !== 'All') {
-              No investments matching your filter criteria. Try clearing search filters.
-            } @else {
-              Set up your first automated investment plan to track recurring debits and units.
-            }
-          </p>
-          <div class="empty-actions">
-            @if (searchQuery() || selectedCategory() !== 'All') {
-              <button class="btn btn-secondary" (click)="searchQuery.set(''); selectedCategory.set('All')">Clear Filters</button>
-            } @else {
-              <button class="btn btn-primary" (click)="openAddModal()">
-                <span class="plus-icon">+</span>
-                <span>Add Your First SIP</span>
-              </button>
-            }
-          </div>
-        </div>
+        <app-empty-state
+          icon="autorenew"
+          title="No SIP Plans Found"
+          [description]="(searchQuery() || selectedCategory() !== 'All') ? 'No investments matching your filter criteria. Try clearing search filters.' : 'Set up your first automated investment plan to track recurring debits and units.'"
+          [actionText]="(searchQuery() || selectedCategory() !== 'All') ? 'Clear Filters' : 'Add Your First SIP'"
+          [actionIcon]="(searchQuery() || selectedCategory() !== 'All') ? 'filter_alt_off' : 'add'"
+          (action)="(searchQuery() || selectedCategory() !== 'All') ? clearFilters() : openAddModal()" />
       }
     </div>
   }
 
+  <!-- ═══════════════════════════════════════════════════════════════════════ -->
+  <!-- TAB 2: RECONCILIATION & ALLOTMENT                                      -->
+  <!-- ═══════════════════════════════════════════════════════════════════════ -->
   @if (activeTab() === 'reconcile') {
     <div class="tab-content reconcile-view">
       <div class="reconcile-header-card">
         <div class="reconcile-desc">
-          <h2>Reconciliation & Allotment</h2>
+          <h2>Reconciliation &amp; Allotment</h2>
           <p class="subtitle">
             Match scheduled investments against AMC and CAS records to update holdings.
           </p>
         </div>
 
-        <div class="reconcile-filter-tabs">
+        <div class="unified-pill-group is-chips reconcile-filter-tabs">
           <button
-            class="filter-pill"
+            type="button"
+            class="unified-pill-btn is-chip"
             [class.active]="reconcileFilter() === 'pending'"
             (click)="reconcileFilter.set('pending')">
             Awaiting Allotment ({{ sipService.summaryMetrics().totalPendingAllotments }})
           </button>
           <button
-            class="filter-pill"
+            type="button"
+            class="unified-pill-btn is-chip"
             [class.active]="reconcileFilter() === 'confirmed'"
             (click)="reconcileFilter.set('confirmed')">
-            Confirmed Allotments ({{ sipService.summaryMetrics().totalConfirmedInstallments }})
+            Confirmed ({{ sipService.summaryMetrics().totalConfirmedInstallments }})
           </button>
           <button
-            class="filter-pill"
+            type="button"
+            class="unified-pill-btn is-chip"
             [class.active]="reconcileFilter() === 'failed'"
             (click)="reconcileFilter.set('failed')">
             Failed Payments
           </button>
           <button
-            class="filter-pill"
+            type="button"
+            class="unified-pill-btn is-chip"
             [class.active]="reconcileFilter() === 'all'"
             (click)="reconcileFilter.set('all')">
             All Records
@@ -529,7 +604,7 @@
       </div>
 
       @if (reconcileInstallments().length > 0) {
-        <div class="table-container">
+        <div class="table-container desktop-only">
           <table class="data-table">
             <thead>
               <tr>
@@ -551,20 +626,20 @@
                 <tr>
                   <td>
                     <div class="fund-cell">
-                      <span class="font-semibold">{{ row.sip.name }}</span>
+                      <span class="fw-semibold">{{ row.sip.name }}</span>
                       @if (row.sip.folioNumber) {
                         <span class="text-muted text-xs">Folio: {{ row.sip.folioNumber }}</span>
                       }
                     </div>
                   </td>
-                  <td>#{{ row.installment.installmentNumber }}</td>
+                  <td class="tabular-nums">#{{ row.installment.installmentNumber }}</td>
                   <td>{{ formatDateStr(row.installment.scheduledDate) }}</td>
                   <td>
-                    <strong [class.text-accent]="row.installment.isMarketShifted">
+                    <strong [class.text-primary]="row.installment.isMarketShifted">
                       {{ formatDateStr(row.installment.executionDate) }}
                     </strong>
                   </td>
-                  <td>
+                  <td class="tabular-nums">
                     <strong>{{ row.installment.amount | currency:'INR':'symbol':'1.0-0' }}</strong>
                   </td>
                   <td>
@@ -585,10 +660,10 @@
                       {{ row.installment.allotmentStatus }}
                     </span>
                   </td>
-                  <td>
+                  <td class="tabular-nums">
                     {{ row.installment.nav ? ('₹' + (row.installment.nav | number:'1.2-2')) : '—' }}
                   </td>
-                  <td class="text-success font-semibold">
+                  <td class="text-success fw-semibold tabular-nums">
                     {{ row.installment.units ? ('+' + (row.installment.units | number:'1.3-3')) : '—' }}
                   </td>
                   <td>
@@ -599,14 +674,16 @@
                   <td class="text-right">
                     @if (row.installment.allotmentStatus === 'Pending') {
                       <button
-                        class="btn btn-sm btn-primary"
+                        type="button"
+                        class="btn btn-sm btn-emerald"
                         (click)="openManualConfirmationModal(row.sip, row.installment)">
-                        <span class="material-icons">verified</span>
+                        <span class="material-icons sm-icon">verified</span>
                         <span>Confirm Allotment</span>
                       </button>
                     } @else {
-                      <span class="text-success text-xs font-semibold">
-                        <span class="material-icons text-xs">check_circle</span> Reconciled
+                      <span class="reconciled-pill">
+                        <span class="material-icons">check_circle</span>
+                        <span>Reconciled</span>
                       </span>
                     }
                   </td>
@@ -615,14 +692,87 @@
             </tbody>
           </table>
         </div>
-      } @else {
-        <div class="empty-state-card">
-          <div class="empty-icon-circle">
-            <span class="material-icons">task_alt</span>
-          </div>
-          <h3>No Installments in this View</h3>
-          <p>All scheduled investments are up to date and verified against confirmed allotment records.</p>
+
+        <!-- Mobile Stacked Cards (Reconcile) -->
+        <div class="unified-mobile-cards-list mobile-only">
+          @for (row of reconcileInstallments(); track row.installment.id) {
+            <div class="unified-mobile-card reconcile-mobile-card">
+              <div class="mob-card-header">
+                <div class="mob-title-wrap">
+                  <div class="mob-badge-row">
+                    <span class="code-pill">#{{ row.installment.installmentNumber }}</span>
+                    <span
+                      class="badge"
+                      [class.badge-success]="row.installment.paymentStatus === 'Debited'"
+                      [class.badge-warning]="row.installment.paymentStatus === 'Pending'"
+                      [class.badge-danger]="row.installment.paymentStatus === 'Failed'">
+                      Pay: {{ row.installment.paymentStatus }}
+                    </span>
+                    <span
+                      class="badge"
+                      [class.badge-success]="row.installment.allotmentStatus === 'Confirmed'"
+                      [class.badge-warning]="row.installment.allotmentStatus === 'Pending'"
+                      [class.badge-danger]="row.installment.allotmentStatus === 'Cancelled'">
+                      {{ row.installment.allotmentStatus }}
+                    </span>
+                  </div>
+                  <h4 class="mob-card-title">{{ row.sip.name }}</h4>
+                  @if (row.sip.folioNumber) {
+                    <span class="mob-card-sub">Folio: {{ row.sip.folioNumber }}</span>
+                  }
+                </div>
+                <div class="mob-amount-col tabular-nums">
+                  <span class="mob-amount">{{ row.installment.amount | currency:'INR':'symbol':'1.0-0' }}</span>
+                  <span class="source-tag">{{ row.installment.confirmationSource || 'Pending' }}</span>
+                </div>
+              </div>
+
+              <div class="mob-card-metrics tabular-nums">
+                <div class="mob-metric">
+                  <span class="mob-metric-lbl">Scheduled</span>
+                  <span class="mob-metric-val">{{ formatDateStr(row.installment.scheduledDate) }}</span>
+                </div>
+                <div class="mob-metric">
+                  <span class="mob-metric-lbl">Execution</span>
+                  <span class="mob-metric-val" [class.text-primary]="row.installment.isMarketShifted">
+                    {{ formatDateStr(row.installment.executionDate) }}
+                  </span>
+                </div>
+                <div class="mob-metric">
+                  <span class="mob-metric-lbl">NAV / Units</span>
+                  <span class="mob-metric-val text-success">
+                    {{ row.installment.nav ? ('₹' + (row.installment.nav | number:'1.2-2')) : '—' }}
+                    @if (row.installment.units) {
+                      · +{{ row.installment.units | number:'1.3-3' }}
+                    }
+                  </span>
+                </div>
+              </div>
+
+              <div class="mob-card-footer">
+                @if (row.installment.allotmentStatus === 'Pending') {
+                  <button
+                    type="button"
+                    class="btn btn-sm btn-emerald w-full"
+                    (click)="openManualConfirmationModal(row.sip, row.installment)">
+                    <span class="material-icons sm-icon">verified</span>
+                    <span>Confirm Allotment</span>
+                  </button>
+                } @else {
+                  <span class="reconciled-pill">
+                    <span class="material-icons">check_circle</span>
+                    <span>Reconciled</span>
+                  </span>
+                }
+              </div>
+            </div>
+          }
         </div>
+      } @else {
+        <app-empty-state
+          icon="task_alt"
+          title="No Installments in this View"
+          description="All scheduled investments are up to date and verified against confirmed allotment records." />
       }
     </div>
   }
@@ -630,32 +780,27 @@
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   <!-- TAB 3: YEARLY MARKET CALENDAR & SIMULATOR                               -->
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  
-
   @if (activeTab() === 'calendar') {
     <div class="tab-content calendar-simulator-view">
-      <!-- Calendar Header -->
       <div class="calendar-header-card">
-        <h2>Trading Calendar & Date Simulator</h2>
+        <h2>Trading Calendar &amp; Date Simulator</h2>
         <p class="subtitle">
           Simulate weekend and holiday settlement rollovers for scheduled SIP days.
         </p>
       </div>
 
-      <!-- Simulator Controls Header -->
       <div class="simulator-controls-card">
         <div class="sim-row">
-          <!-- Year Selector -->
           <div class="sim-group">
             <span class="control-label">
               <span class="material-icons sm-icon">calendar_today</span>
               Year
             </span>
-            <div class="year-pills">
+            <div class="unified-pill-group year-pills">
               @for (yr of availableYears; track yr) {
                 <button
                   type="button"
-                  class="pill-btn"
+                  class="unified-pill-btn pill-btn"
                   [class.active]="calendarYear() === yr"
                   (click)="calendarYear.set(yr)">
                   {{ yr }}
@@ -664,7 +809,6 @@
             </div>
           </div>
 
-          <!-- Select SIP to Simulate -->
           <div class="sim-group flex-1">
             <span class="control-label">
               <span class="material-icons sm-icon">tune</span>
@@ -672,6 +816,7 @@
             </span>
             <div class="select-plan-wrapper">
               <select
+                appCustomSelect
                 class="form-control select-plan-dropdown"
                 [ngModel]="selectedSipInCalendar()"
                 (ngModelChange)="onSimulatorSipChange($event)">
@@ -683,7 +828,6 @@
             </div>
           </div>
 
-          <!-- Preferred Day Picker Chips -->
           <div class="sim-group">
             <span class="control-label">
               <span class="material-icons sm-icon">event_repeat</span>
@@ -714,10 +858,9 @@
           </div>
         </div>
 
-        <!-- Simulator Statistics Grid -->
-        <div class="sim-stats-grid">
+        <div class="sim-stats-grid tabular-nums">
           <div class="stat-box">
-            <span class="stat-num text-primary">{{ simulatorStats().totalInstallments }}</span>
+            <span class="stat-num">{{ simulatorStats().totalInstallments }}</span>
             <span class="stat-desc">Scheduled Months</span>
           </div>
           <div class="stat-box">
@@ -729,22 +872,22 @@
             <span class="stat-desc">Rollovers</span>
           </div>
           <div class="stat-box">
-            <span class="stat-num text-accent">+{{ simulatorStats().avgDelayDays }}d</span>
+            <span class="stat-num text-primary">+{{ simulatorStats().avgDelayDays }}d</span>
             <span class="stat-desc">Avg Shift</span>
           </div>
         </div>
       </div>
 
-      <!-- Schedule Table Section -->
+      <!-- Schedule Table + Mobile Cards -->
       <div class="schedule-section">
         <div class="section-title-row">
           <h3>
             <span class="material-icons">event_note</span>
-            12-Month Schedule ({{ calendarYear() }} • Day {{ getOrdinal(calendarSimulatorDay()) }})
+            12-Month Schedule ({{ calendarYear() }} · Day {{ getOrdinal(calendarSimulatorDay()) }})
           </h3>
         </div>
 
-        <div class="table-container">
+        <div class="table-container desktop-only">
           <table class="data-table">
             <thead>
               <tr>
@@ -761,13 +904,13 @@
                   <td><strong>{{ entry.monthName }} {{ calendarYear() }}</strong></td>
                   <td>{{ formatDateStr(entry.scheduledDateStr) }}</td>
                   <td>
-                    <strong [class.text-accent]="entry.wasShifted">{{ formatDateStr(entry.executionDateStr) }}</strong>
+                    <strong [class.text-primary]="entry.wasShifted">{{ formatDateStr(entry.executionDateStr) }}</strong>
                   </td>
                   <td>
                     @if (entry.wasShifted) {
-                      <span class="badge-warning">Shifted (+{{ entry.shiftDays }}d)</span>
+                      <span class="badge badge-warning">Shifted (+{{ entry.shiftDays }}d)</span>
                     } @else {
-                      <span class="badge-success">Open Trading Day</span>
+                      <span class="badge badge-success">Open Trading Day</span>
                     }
                   </td>
                   <td><span class="reason-text">{{ entry.reason }}</span></td>
@@ -775,6 +918,36 @@
               }
             </tbody>
           </table>
+        </div>
+
+        <div class="unified-mobile-cards-list mobile-only">
+          @for (entry of simulatorSchedule(); track entry.monthIndex) {
+            <div class="unified-mobile-card schedule-mobile-card" [class.highlight-card]="entry.isNextUpcoming" [class.past-card]="entry.isPast">
+              <div class="mob-card-header">
+                <div class="mob-title-wrap">
+                  <h4 class="mob-card-title">{{ entry.monthName }} {{ calendarYear() }}</h4>
+                  <span class="mob-card-sub">{{ entry.reason }}</span>
+                </div>
+                @if (entry.wasShifted) {
+                  <span class="badge badge-warning">Shifted (+{{ entry.shiftDays }}d)</span>
+                } @else {
+                  <span class="badge badge-success">Open Trading Day</span>
+                }
+              </div>
+              <div class="mob-card-metrics tabular-nums">
+                <div class="mob-metric">
+                  <span class="mob-metric-lbl">Preferred Day</span>
+                  <span class="mob-metric-val">{{ formatDateStr(entry.scheduledDateStr) }}</span>
+                </div>
+                <div class="mob-metric">
+                  <span class="mob-metric-lbl">Market Execution</span>
+                  <span class="mob-metric-val" [class.text-primary]="entry.wasShifted">
+                    {{ formatDateStr(entry.executionDateStr) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+          }
         </div>
       </div>
 
@@ -792,7 +965,7 @@
               <div class="holiday-card">
                 <div class="hol-date-col">
                   <span class="hol-day">{{ getHolidayDayName(h.date) }}</span>
-                  <span class="hol-num">{{ getHolidayDayNum(h.date) }}</span>
+                  <span class="hol-num tabular-nums">{{ getHolidayDayNum(h.date) }}</span>
                 </div>
                 <div class="hol-info-col">
                   <h4 class="hol-name">{{ h.name }}</h4>
@@ -813,7 +986,7 @@
   @if (activeTab() === 'history') {
     <div class="tab-content history-view">
       @if (allExecutedInstallments().length > 0) {
-        <div class="table-container">
+        <div class="table-container desktop-only">
           <table class="data-table">
             <thead>
               <tr>
@@ -832,12 +1005,12 @@
               @for (item of allExecutedInstallments(); track item.installment.id) {
                 <tr>
                   <td><strong>{{ formatDateStr(item.installment.allotmentDate || item.installment.executionDate) }}</strong></td>
-                  <td><span class="font-semibold">{{ item.sip.name }}</span></td>
+                  <td><span class="fw-semibold">{{ item.sip.name }}</span></td>
                   <td><span class="text-muted">{{ item.sip.folioNumber || '—' }}</span></td>
                   <td>{{ formatDateStr(item.installment.scheduledDate) }}</td>
-                  <td>{{ item.installment.amount | currency:'INR':'symbol':'1.0-0' }}</td>
-                  <td>{{ item.installment.nav ? ('₹' + (item.installment.nav | number:'1.2-2')) : '—' }}</td>
-                  <td class="text-success font-semibold">{{ item.installment.units ? ('+' + (item.installment.units | number:'1.3-3')) : '—' }}</td>
+                  <td class="tabular-nums">{{ item.installment.amount | currency:'INR':'symbol':'1.0-0' }}</td>
+                  <td class="tabular-nums">{{ item.installment.nav ? ('₹' + (item.installment.nav | number:'1.2-2')) : '—' }}</td>
+                  <td class="text-success fw-semibold tabular-nums">{{ item.installment.units ? ('+' + (item.installment.units | number:'1.3-3')) : '—' }}</td>
                   <td><span class="source-tag">{{ item.installment.confirmationSource || 'CAS_STATEMENT' }}</span></td>
                   <td><span class="reason-text text-xs">{{ item.installment.reconciliationNotes || 'Verified allotment' }}</span></td>
                 </tr>
@@ -845,14 +1018,54 @@
             </tbody>
           </table>
         </div>
-      } @else {
-        <div class="empty-state-card">
-          <div class="empty-icon-circle">
-            <span class="material-icons">history_edu</span>
-          </div>
-          <h3>No Confirmed Installments Yet</h3>
-          <p>Reconcile your CAS statements or confirm AMC allotment messages to view verified historical investments.</p>
+
+        <!-- Mobile Stacked Cards (History) -->
+        <div class="unified-mobile-cards-list mobile-only">
+          @for (item of allExecutedInstallments(); track item.installment.id) {
+            <div class="unified-mobile-card history-mobile-card">
+              <div class="mob-card-header">
+                <div class="mob-title-wrap">
+                  <div class="mob-badge-row">
+                    <span class="source-tag">{{ item.installment.confirmationSource || 'CAS_STATEMENT' }}</span>
+                    @if (item.sip.folioNumber) {
+                      <span class="code-pill">Folio: {{ item.sip.folioNumber }}</span>
+                    }
+                  </div>
+                  <h4 class="mob-card-title">{{ item.sip.name }}</h4>
+                  <span class="mob-card-sub">
+                    Allotted {{ formatDateStr(item.installment.allotmentDate || item.installment.executionDate) }}
+                  </span>
+                </div>
+                <div class="mob-amount-col tabular-nums">
+                  <span class="mob-amount">{{ item.installment.amount | currency:'INR':'symbol':'1.0-0' }}</span>
+                  @if (item.installment.units) {
+                    <span class="text-success mob-units">+{{ item.installment.units | number:'1.3-3' }} u</span>
+                  }
+                </div>
+              </div>
+
+              <div class="mob-card-metrics tabular-nums">
+                <div class="mob-metric">
+                  <span class="mob-metric-lbl">Scheduled</span>
+                  <span class="mob-metric-val">{{ formatDateStr(item.installment.scheduledDate) }}</span>
+                </div>
+                <div class="mob-metric">
+                  <span class="mob-metric-lbl">Allotment NAV</span>
+                  <span class="mob-metric-val">{{ item.installment.nav ? ('₹' + (item.installment.nav | number:'1.2-2')) : '—' }}</span>
+                </div>
+                <div class="mob-metric">
+                  <span class="mob-metric-lbl">Notes</span>
+                  <span class="mob-metric-val">{{ item.installment.reconciliationNotes || 'Verified' }}</span>
+                </div>
+              </div>
+            </div>
+          }
         </div>
+      } @else {
+        <app-empty-state
+          icon="history_edu"
+          title="No Confirmed Installments Yet"
+          description="Reconcile your CAS statements or confirm AMC allotment messages to view verified historical investments." />
       }
     </div>
   }
@@ -860,15 +1073,13 @@
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   <!-- TAB 5: SIP WEALTH CALCULATOR                                           -->
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
-  
-
   @if (activeTab() === 'calculator') {
     <div class="tab-content calculator-view">
       <div class="calc-grid">
         <div class="calc-card inputs-card">
           <div class="calc-header">
             <span class="material-icons text-primary">analytics</span>
-            <h2>SIP Growth & Compounding Simulator</h2>
+            <h2>SIP Growth &amp; Compounding Simulator</h2>
           </div>
           <p class="calc-desc">
             Simulate your long-term wealth creation with compounding and annual step-up.
@@ -877,7 +1088,7 @@
           <div class="form-group">
             <div class="label-row">
               <label>Monthly Investment</label>
-              <span class="val-pill">{{ calcMonthlyInvestment | currency:'INR':'symbol':'1.0-0' }}</span>
+              <span class="val-pill tabular-nums">{{ calcMonthlyInvestment | currency:'INR':'symbol':'1.0-0' }}</span>
             </div>
             <input
               type="range"
@@ -891,7 +1102,7 @@
           <div class="form-group">
             <div class="label-row">
               <label>Expected Annual Return Rate (% p.a.)</label>
-              <span class="val-pill">{{ calcExpectedReturnPct }}%</span>
+              <span class="val-pill tabular-nums">{{ calcExpectedReturnPct }}%</span>
             </div>
             <input
               type="range"
@@ -905,7 +1116,7 @@
           <div class="form-group">
             <div class="label-row">
               <label>Time Period (Years)</label>
-              <span class="val-pill">{{ calcTenureYears }} Years</span>
+              <span class="val-pill tabular-nums">{{ calcTenureYears }} Years</span>
             </div>
             <input
               type="range"
@@ -916,7 +1127,6 @@
               [(ngModel)]="calcTenureYears" />
           </div>
 
-          <!-- Step-Up Toggle -->
           <div class="step-up-box">
             <div class="step-up-header">
               <label class="switch-container">
@@ -933,7 +1143,7 @@
               <div class="step-up-controls">
                 <div class="label-row">
                   <label>Annual Increase Rate</label>
-                  <span class="val-pill">+{{ calcStepUpPct }}% per year</span>
+                  <span class="val-pill tabular-nums">+{{ calcStepUpPct }}% per year</span>
                 </div>
                 <input
                   type="range"
@@ -950,7 +1160,7 @@
         <div class="calc-card results-card">
           <h3>Projected Corpus at Maturity</h3>
 
-          <div class="corpus-highlight">
+          <div class="corpus-highlight tabular-nums">
             <span class="corpus-amount">
               {{ calculatorResults().futureValue | currency:'INR':'symbol':'1.0-0' }}
             </span>
@@ -959,7 +1169,7 @@
             </span>
           </div>
 
-          <div class="breakdown-grid">
+          <div class="breakdown-grid tabular-nums">
             <div class="breakdown-item">
               <div class="legend-dot dot-invested"></div>
               <div>
@@ -989,30 +1199,29 @@
   <!-- MODAL: MANUAL ALLOTMENT CONFIRMATION                                    -->
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   @if (showManualAllotmentModal() && confirmingInstallment(); as item) {
-    <div class="modal-backdrop" (click)="closeManualConfirmationModal()">
-      <div class="modal-dialog" (click)="$event.stopPropagation()">
+    <div class="modal-overlay" (click)="closeManualConfirmationModal()">
+      <div class="modal modal-md" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <div>
             <h3>Confirm SIP Allotment</h3>
             <p class="modal-subtitle">{{ item.sip.name }} — Installment #{{ item.installment.installmentNumber }}</p>
           </div>
-          <button class="close-btn" (click)="closeManualConfirmationModal()">
+          <button type="button" class="btn-icon" (click)="closeManualConfirmationModal()" aria-label="Close">
             <span class="material-icons">close</span>
           </button>
         </div>
 
         <div class="modal-body">
-          <div class="info-alert-box mb-3">
+          <div class="info-alert-box">
             <span class="material-icons">info</span>
             <span>
-              Expected amount: <strong>{{ item.installment.amount | currency:'INR':'symbol':'1.0-0' }}</strong>.
+              Expected amount: <strong class="tabular-nums">{{ item.installment.amount | currency:'INR':'symbol':'1.0-0' }}</strong>.
               Confirming allotment updates your portfolio holding with verified units.
             </span>
           </div>
 
           <div class="form-grid">
-            <!-- Allotment / NAV Date -->
-            <div class="form-group">
+            <div class="form-group full-width">
               <label class="required">Allotment Date (NAV Date)</label>
               <div class="input-with-button">
                 <input
@@ -1025,13 +1234,12 @@
                   class="btn btn-sm btn-secondary"
                   (click)="fetchNavForConfirmationDate()"
                   [disabled]="isFetchingNav()">
-                  <span class="material-icons" [class.spinning]="isFetchingNav()">refresh</span>
+                  <span class="material-icons sm-icon" [class.spinning]="isFetchingNav()">refresh</span>
                   <span>{{ isFetchingNav() ? 'Fetching...' : 'Fetch AMFI NAV' }}</span>
                 </button>
               </div>
             </div>
 
-            <!-- Confirmed NAV -->
             <div class="form-group">
               <label class="required">Confirmed NAV (₹)</label>
               <input
@@ -1042,7 +1250,6 @@
                 (ngModelChange)="onNavOrUnitsChange('nav')" />
             </div>
 
-            <!-- Allotted Units -->
             <div class="form-group">
               <label class="required">Units Allotted</label>
               <input
@@ -1053,8 +1260,7 @@
                 (ngModelChange)="onNavOrUnitsChange('units')" />
             </div>
 
-            <!-- External Reference (UTR / Folio txn) -->
-            <div class="form-group">
+            <div class="form-group full-width">
               <label>Transaction / UTR Reference</label>
               <input
                 type="text"
@@ -1063,7 +1269,6 @@
                 [(ngModel)]="confirmRef" />
             </div>
 
-            <!-- Notes -->
             <div class="form-group full-width">
               <label>Reconciliation Notes</label>
               <input
@@ -1076,10 +1281,10 @@
         </div>
 
         <div class="modal-footer">
-          <button class="btn btn-secondary" (click)="closeManualConfirmationModal()">Cancel</button>
-          <button class="btn btn-primary" (click)="submitManualConfirmation()">
-            <span class="material-icons">check_circle</span>
-            <span>Confirm & Update Portfolio</span>
+          <button type="button" class="btn btn-secondary" (click)="closeManualConfirmationModal()">Cancel</button>
+          <button type="button" class="btn btn-emerald" (click)="submitManualConfirmation()">
+            <span class="material-icons sm-icon">check_circle</span>
+            <span>Confirm &amp; Update Portfolio</span>
           </button>
         </div>
       </div>
@@ -1090,21 +1295,21 @@
   <!-- MODAL: ADD / EDIT SIP                                                  -->
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   @if (showAddEditModal()) {
-    <div class="modal-backdrop" (click)="closeAddEditModal()">
-      <div class="modal-dialog modal-lg" (click)="$event.stopPropagation()">
+    <div class="modal-overlay" (click)="closeAddEditModal()">
+      <div class="modal modal-lg" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <div>
             <h3>{{ editingSipId() ? 'Edit SIP Plan' : 'Add SIP Plan' }}</h3>
             <p class="modal-subtitle">Configure automated recurring investment schedule &amp; tracking</p>
           </div>
-          <button class="close-btn" (click)="closeAddEditModal()">
+          <button type="button" class="btn-icon" (click)="closeAddEditModal()" aria-label="Close">
             <span class="material-icons">close</span>
           </button>
         </div>
 
         <div class="modal-body">
           <div class="form-grid">
-            <!-- 1. Category / Asset Type (Full Width) -->
+            <!-- 1. Category / Asset Type -->
             <div class="form-group full-width category-select-group">
               <label class="required">Investment Asset Type</label>
               <div class="category-pills-row">
@@ -1121,7 +1326,7 @@
               </div>
             </div>
 
-            <!-- 2. Scheme / Asset Name with Dropdown / Autocomplete (Full Width) -->
+            <!-- 2. Scheme / Asset Name -->
             <div class="form-group full-width scheme-selection-container">
               <div class="scheme-mode-header">
                 <label class="required">Scheme / Asset Name</label>
@@ -1130,7 +1335,7 @@
                     type="button"
                     class="mode-toggle-btn"
                     [class.active]="schemeSelectMode() === 'asset'"
-                    (click)="schemeSelectMode.set('asset')">
+                    (click)="setSchemeSelectMode('asset')">
                     <span class="material-icons sm-icon">inventory_2</span>
                     <span>Portfolio Assets ({{ categoryAssets().length }})</span>
                   </button>
@@ -1139,7 +1344,7 @@
                       type="button"
                       class="mode-toggle-btn"
                       [class.active]="schemeSelectMode() === 'amfi'"
-                      (click)="schemeSelectMode.set('amfi')">
+                      (click)="setSchemeSelectMode('amfi')">
                       <span class="material-icons sm-icon">search</span>
                       <span>Search Catalog</span>
                     </button>
@@ -1148,25 +1353,26 @@
                     type="button"
                     class="mode-toggle-btn"
                     [class.active]="schemeSelectMode() === 'custom'"
-                    (click)="schemeSelectMode.set('custom')">
+                    (click)="setSchemeSelectMode('custom')">
                     <span class="material-icons sm-icon">edit</span>
                     <span>Custom Name</span>
                   </button>
                 </div>
               </div>
 
-              <!-- Mode 1: Dropdown of portfolio assets -->
+              <!-- Mode 1: Portfolio Assets Select -->
               @if (schemeSelectMode() === 'asset') {
                 <div class="asset-dropdown-box">
                   @if (categoryAssets().length > 0) {
                     <select
+                      appCustomSelect
                       class="form-control asset-select-dropdown"
                       [ngModel]="sipFormLinkedAssetId"
                       (ngModelChange)="onSelectExistingAsset($event)">
                       <option value="">-- Select {{ SIP_CONFIG[sipFormCategory].label }} holding --</option>
                       @for (a of categoryAssets(); track a.id) {
                         <option [value]="a.id">
-                          {{ a.name }} ({{ a.quantity | number:'1.2-2' }} units • ₹{{ ((a.quantity || 0) * (a.currentPrice || a.buyPrice || 0)) | number:'1.0-0' }})
+                          {{ a.name }} ({{ a.quantity | number:'1.2-2' }} units · ₹{{ ((a.quantity || 0) * (a.currentPrice || a.buyPrice || 0)) | number:'1.0-0' }})
                         </option>
                       }
                     </select>
@@ -1184,44 +1390,58 @@
                       </div>
                       <button
                         type="button"
-                        class="btn btn-xs btn-outline-primary"
-                        (click)="schemeSelectMode.set(sipFormCategory === 'MutualFund' || sipFormCategory === 'ETF' ? 'amfi' : 'custom')">
-                        Switch to {{ sipFormCategory === 'MutualFund' || sipFormCategory === 'ETF' ? 'Search Catalog' : 'Custom' }} ➔
+                        class="btn btn-sm btn-secondary"
+                        (click)="setSchemeSelectMode(sipFormCategory === 'MutualFund' || sipFormCategory === 'ETF' ? 'amfi' : 'custom')">
+                        Switch to {{ sipFormCategory === 'MutualFund' || sipFormCategory === 'ETF' ? 'Search Catalog' : 'Custom' }} →
                       </button>
                     </div>
                   }
                 </div>
               }
 
-              <!-- Mode 2: Search AMFI Catalog (Live Autocomplete) -->
+              <!-- Mode 2: Search AMFI Catalog with Portaled Floating Menu -->
               @if (schemeSelectMode() === 'amfi') {
                 <div class="scheme-search-group">
-                  <div class="search-input-wrapper">
+                  <div
+                    class="search-input-wrapper"
+                    [appFloatingMenu]="schemeDropdownTpl"
+                    #schemeMenu="appFloatingMenu"
+                    menuPlacement="bottom-start"
+                    [matchTriggerWidth]="true"
+                    [menuOffset]="6"
+                    [menuDisabled]="schemeSearchResults().length === 0"
+                    [closeOnMenuClick]="true">
                     <span class="material-icons search-lead-icon">search</span>
                     <input
                       type="text"
                       class="form-control with-lead-icon"
                       placeholder="Type fund name or code to search..."
                       [(ngModel)]="sipFormName"
-                      (ngModelChange)="onSearchSchemeInput($event)" />
+                      (ngModelChange)="onSearchSchemeInput($event)"
+                      (click)="schemeMenu.isOpen() && $event.stopPropagation()" />
                     @if (isSearchingSchemes()) {
                       <span class="material-icons spinning search-spin-icon">sync</span>
                     }
                   </div>
 
-                  @if (schemeSearchResults().length > 0) {
-                    <div class="scheme-dropdown shadow-lg">
+                  <ng-template #schemeDropdownTpl let-close="close">
+                    <div class="floating-menu-panel scheme-floating-panel" role="listbox">
+                      <div class="floating-menu-header">AMFI Mutual Fund Schemes</div>
                       @for (item of schemeSearchResults(); track item.schemeCode) {
-                        <div class="scheme-item" (click)="selectScheme(item)">
+                        <button
+                          type="button"
+                          class="floating-menu-item scheme-floating-item"
+                          role="option"
+                          (click)="selectScheme(item); close()">
                           <div class="scheme-item-details">
-                            <span class="scheme-name font-semibold">{{ item.schemeName }}</span>
+                            <span class="scheme-name">{{ item.schemeName }}</span>
                             <span class="scheme-code">AMFI Code: {{ item.schemeCode }}</span>
                           </div>
-                          <span class="material-icons sm-icon scheme-pick-icon">add_circle_outline</span>
-                        </div>
+                          <span class="material-icons scheme-pick-icon">add_circle_outline</span>
+                        </button>
                       }
                     </div>
-                  }
+                  </ng-template>
                 </div>
               }
 
@@ -1254,7 +1474,7 @@
 
             <div class="form-group">
               <label class="required">Frequency</label>
-              <select class="form-control" [(ngModel)]="sipFormFrequency">
+              <select appCustomSelect class="form-control" [(ngModel)]="sipFormFrequency">
                 <option value="Monthly">Monthly</option>
                 <option value="Weekly">Weekly</option>
                 <option value="Quarterly">Quarterly</option>
@@ -1276,7 +1496,7 @@
                 <span>
                   Next: <strong>{{ formatDateStr(modalDateResolution().executionDate) }}</strong>
                   @if (modalDateResolution().wasShifted) {
-                    • {{ modalDateResolution().reason }}
+                    · {{ modalDateResolution().reason }}
                   }
                 </span>
               </div>
@@ -1293,7 +1513,7 @@
             <!-- Row 3: Goal Mapping & Bank / Payment Source -->
             <div class="form-group">
               <label>Link to Financial Goal</label>
-              <select class="form-control" [(ngModel)]="sipFormGoalId">
+              <select appCustomSelect class="form-control" [(ngModel)]="sipFormGoalId">
                 <option value="">-- No Specific Goal --</option>
                 @for (g of goalService.goals(); track g.id) {
                   <option [value]="g.id">🎯 {{ g.name }} (Target: ₹{{ g.targetAmount | number:'1.0-0' }})</option>
@@ -1310,17 +1530,15 @@
                 [(ngModel)]="sipFormMandate" />
             </div>
 
-            <!-- Advanced Details Collapsible Toggle Button -->
+            <!-- Advanced Details Collapsible Toggle -->
             <div class="form-group full-width advanced-toggle-wrapper">
               <button type="button" class="btn-toggle-advanced" (click)="toggleAdvancedFields()">
-                <span class="material-icons">{{ showAdvancedModalFields() ? 'expand_less' : 'tune' }}</span>
+                <span class="material-icons sm-icon">{{ showAdvancedModalFields() ? 'expand_less' : 'tune' }}</span>
                 <span>{{ showAdvancedModalFields() ? 'Hide Technical & AMC Options' : '+ Advanced Options (Folio, AMC, Step-Up, Notes)' }}</span>
               </button>
             </div>
 
-            <!-- Collapsible Advanced Options -->
             @if (showAdvancedModalFields()) {
-              <!-- Folio Number -->
               <div class="form-group">
                 <label>Folio Number</label>
                 <input
@@ -1330,7 +1548,6 @@
                   [(ngModel)]="sipFormFolio" />
               </div>
 
-              <!-- Fund House / AMC -->
               <div class="form-group">
                 <label>Fund House / AMC</label>
                 <input
@@ -1340,25 +1557,22 @@
                   [(ngModel)]="sipFormFundHouse" />
               </div>
 
-              <!-- Plan Type -->
               <div class="form-group">
                 <label>Plan Type</label>
-                <select class="form-control" [(ngModel)]="sipFormPlanType">
+                <select appCustomSelect class="form-control" [(ngModel)]="sipFormPlanType">
                   <option value="Direct">Direct</option>
                   <option value="Regular">Regular</option>
                 </select>
               </div>
 
-              <!-- Option -->
               <div class="form-group">
                 <label>Option</label>
-                <select class="form-control" [(ngModel)]="sipFormOption">
+                <select appCustomSelect class="form-control" [(ngModel)]="sipFormOption">
                   <option value="Growth">Growth</option>
                   <option value="IDCW">Dividend (IDCW)</option>
                 </select>
               </div>
 
-              <!-- Scheme Code -->
               <div class="form-group">
                 <label>Scheme Code (AMFI)</label>
                 <input
@@ -1368,7 +1582,6 @@
                   [(ngModel)]="sipFormSchemeCode" />
               </div>
 
-              <!-- ISIN -->
               <div class="form-group">
                 <label>ISIN</label>
                 <input
@@ -1378,7 +1591,6 @@
                   [(ngModel)]="sipFormIsin" />
               </div>
 
-              <!-- Step-Up SIP Toggle -->
               <div class="form-group full-width step-up-config-box">
                 <div class="step-up-toggle-row">
                   <label class="switch-container">
@@ -1395,7 +1607,7 @@
                   <div class="step-up-inputs">
                     <div class="form-group">
                       <label>Step-Up Type</label>
-                      <select class="form-control" [(ngModel)]="sipFormStepUpType">
+                      <select appCustomSelect class="form-control" [(ngModel)]="sipFormStepUpType">
                         <option value="percentage">Percentage (%)</option>
                         <option value="fixed">Fixed Amount (₹)</option>
                       </select>
@@ -1413,7 +1625,6 @@
                 }
               </div>
 
-              <!-- Notes -->
               <div class="form-group full-width">
                 <label>Notes / Remarks</label>
                 <textarea
@@ -1427,9 +1638,9 @@
         </div>
 
         <div class="modal-footer">
-          <button class="btn btn-secondary" (click)="closeAddEditModal()">Cancel</button>
-          <button class="btn btn-primary" (click)="saveSip()">
-            <span class="material-icons">check</span>
+          <button type="button" class="btn btn-secondary" (click)="closeAddEditModal()">Cancel</button>
+          <button type="button" class="btn btn-emerald" (click)="saveSip()">
+            <span class="material-icons sm-icon">check</span>
             <span>{{ editingSipId() ? 'Save Changes' : 'Create SIP' }}</span>
           </button>
         </div>
@@ -1441,23 +1652,23 @@
   <!-- MODAL: SINGLE SIP YEARLY SCHEDULE                                      -->
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   @if (showScheduleModal() && selectedSipForSchedule(); as sip) {
-    <div class="modal-backdrop" (click)="closeScheduleModal()">
-      <div class="modal-dialog modal-lg" (click)="$event.stopPropagation()">
+    <div class="modal-overlay" (click)="closeScheduleModal()">
+      <div class="modal modal-lg" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <div>
             <h3>{{ sip.name }}</h3>
             <p class="modal-subtitle">
-              12-Month Market Schedule for Day {{ sip.sipDay }}th (Year {{ calendarYear() }})
+              12-Month Market Schedule for {{ getOrdinal(sip.sipDay) }} (Year {{ calendarYear() }})
             </p>
           </div>
-          <button class="close-btn" (click)="closeScheduleModal()">
+          <button type="button" class="btn-icon" (click)="closeScheduleModal()" aria-label="Close">
             <span class="material-icons">close</span>
           </button>
         </div>
 
         <div class="modal-body">
           @let schedule = calendarService.generateYearlySchedule(sip.sipDay, calendarYear());
-          <div class="table-container">
+          <div class="table-container desktop-only">
             <table class="data-table">
               <thead>
                 <tr>
@@ -1474,13 +1685,13 @@
                     <td><strong>{{ entry.monthName }} {{ calendarYear() }}</strong></td>
                     <td>{{ formatDateStr(entry.scheduledDateStr) }}</td>
                     <td>
-                      <strong [class.text-accent]="entry.wasShifted">{{ formatDateStr(entry.executionDateStr) }}</strong>
+                      <strong [class.text-primary]="entry.wasShifted">{{ formatDateStr(entry.executionDateStr) }}</strong>
                     </td>
                     <td>
                       @if (entry.wasShifted) {
-                        <span class="badge-warning">Shifted (+{{ entry.shiftDays }}d)</span>
+                        <span class="badge badge-warning">Shifted (+{{ entry.shiftDays }}d)</span>
                       } @else {
-                        <span class="badge-success">Exact Day</span>
+                        <span class="badge badge-success">Exact Day</span>
                       }
                     </td>
                     <td><span class="reason-text">{{ entry.reason }}</span></td>
@@ -1489,10 +1700,41 @@
               </tbody>
             </table>
           </div>
+
+          <!-- Mobile Stacked Cards (Modal Schedule) -->
+          <div class="unified-mobile-cards-list mobile-only">
+            @for (entry of schedule; track entry.monthIndex) {
+              <div class="unified-mobile-card schedule-mobile-card" [class.highlight-card]="entry.isNextUpcoming" [class.past-card]="entry.isPast">
+                <div class="mob-card-header">
+                  <div class="mob-title-wrap">
+                    <h4 class="mob-card-title">{{ entry.monthName }} {{ calendarYear() }}</h4>
+                    <span class="mob-card-sub">{{ entry.reason }}</span>
+                  </div>
+                  @if (entry.wasShifted) {
+                    <span class="badge badge-warning">Shifted (+{{ entry.shiftDays }}d)</span>
+                  } @else {
+                    <span class="badge badge-success">Exact Day</span>
+                  }
+                </div>
+                <div class="mob-card-metrics tabular-nums">
+                  <div class="mob-metric">
+                    <span class="mob-metric-lbl">Scheduled</span>
+                    <span class="mob-metric-val">{{ formatDateStr(entry.scheduledDateStr) }}</span>
+                  </div>
+                  <div class="mob-metric">
+                    <span class="mob-metric-lbl">Market Execution</span>
+                    <span class="mob-metric-val" [class.text-primary]="entry.wasShifted">
+                      {{ formatDateStr(entry.executionDateStr) }}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            }
+          </div>
         </div>
 
         <div class="modal-footer">
-          <button class="btn btn-primary" (click)="closeScheduleModal()">Close</button>
+          <button type="button" class="btn btn-primary" (click)="closeScheduleModal()">Close</button>
         </div>
       </div>
     </div>
@@ -1502,23 +1744,23 @@
   <!-- MODAL: SINGLE SIP INSTALLMENTS HISTORY                                 -->
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   @if (showHistoryModal() && selectedSipForHistory(); as sip) {
-    <div class="modal-backdrop" (click)="closeHistoryModal()">
-      <div class="modal-dialog modal-lg" (click)="$event.stopPropagation()">
+    <div class="modal-overlay" (click)="closeHistoryModal()">
+      <div class="modal modal-lg" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <div>
             <h3>{{ sip.name }} — Installments Ledger</h3>
-            <p class="modal-subtitle">
+            <p class="modal-subtitle tabular-nums">
               Confirmed Invested: {{ sip.totalInvested | currency:'INR':'symbol':'1.0-0' }} ({{ sip.installmentsPaid }} confirmed)
             </p>
           </div>
-          <button class="close-btn" (click)="closeHistoryModal()">
+          <button type="button" class="btn-icon" (click)="closeHistoryModal()" aria-label="Close">
             <span class="material-icons">close</span>
           </button>
         </div>
 
         <div class="modal-body">
           @if ((sip.installments || []).length > 0) {
-            <div class="table-container">
+            <div class="table-container desktop-only">
               <table class="data-table">
                 <thead>
                   <tr>
@@ -1536,10 +1778,10 @@
                 <tbody>
                   @for (inst of sip.installments || []; track inst.id) {
                     <tr>
-                      <td>#{{ inst.installmentNumber }}</td>
+                      <td class="tabular-nums">#{{ inst.installmentNumber }}</td>
                       <td>{{ formatDateStr(inst.scheduledDate) }}</td>
                       <td><strong>{{ formatDateStr(inst.executionDate) }}</strong></td>
-                      <td>{{ inst.amount | currency:'INR':'symbol':'1.0-0' }}</td>
+                      <td class="tabular-nums">{{ inst.amount | currency:'INR':'symbol':'1.0-0' }}</td>
                       <td>
                         <span
                           class="badge"
@@ -1558,25 +1800,74 @@
                           {{ inst.allotmentStatus }}
                         </span>
                       </td>
-                      <td>{{ inst.nav ? ('₹' + (inst.nav | number:'1.2-2')) : '—' }}</td>
-                      <td class="text-success font-semibold">{{ inst.units ? ('+' + (inst.units | number:'1.3-3')) : '—' }}</td>
+                      <td class="tabular-nums">{{ inst.nav ? ('₹' + (inst.nav | number:'1.2-2')) : '—' }}</td>
+                      <td class="text-success fw-semibold tabular-nums">{{ inst.units ? ('+' + (inst.units | number:'1.3-3')) : '—' }}</td>
                       <td><span class="source-tag">{{ inst.confirmationSource || '—' }}</span></td>
                     </tr>
                   }
                 </tbody>
               </table>
             </div>
-          } @else {
-            <div class="empty-state-card">
-              <span class="material-icons">receipt_long</span>
-              <h4>No Installments Logged Yet</h4>
-              <p>Installments will appear as scheduled dates arrive and are verified.</p>
+
+            <!-- Mobile Stacked Cards (Modal History) -->
+            <div class="unified-mobile-cards-list mobile-only">
+              @for (inst of sip.installments || []; track inst.id) {
+                <div class="unified-mobile-card history-mobile-card">
+                  <div class="mob-card-header">
+                    <div class="mob-title-wrap">
+                      <div class="mob-badge-row">
+                        <span class="code-pill">#{{ inst.installmentNumber }}</span>
+                        <span
+                          class="badge"
+                          [class.badge-success]="inst.paymentStatus === 'Debited'"
+                          [class.badge-warning]="inst.paymentStatus === 'Pending'"
+                          [class.badge-danger]="inst.paymentStatus === 'Failed'">
+                          {{ inst.paymentStatus }}
+                        </span>
+                        <span
+                          class="badge"
+                          [class.badge-success]="inst.allotmentStatus === 'Confirmed'"
+                          [class.badge-warning]="inst.allotmentStatus === 'Pending'"
+                          [class.badge-danger]="inst.allotmentStatus === 'Cancelled'">
+                          {{ inst.allotmentStatus }}
+                        </span>
+                      </div>
+                      <span class="mob-card-sub">Trading: {{ formatDateStr(inst.executionDate) }}</span>
+                    </div>
+                    <div class="mob-amount-col tabular-nums">
+                      <span class="mob-amount">{{ inst.amount | currency:'INR':'symbol':'1.0-0' }}</span>
+                      @if (inst.units) {
+                        <span class="text-success mob-units">+{{ inst.units | number:'1.3-3' }} u</span>
+                      }
+                    </div>
+                  </div>
+                  <div class="mob-card-metrics tabular-nums">
+                    <div class="mob-metric">
+                      <span class="mob-metric-lbl">Scheduled</span>
+                      <span class="mob-metric-val">{{ formatDateStr(inst.scheduledDate) }}</span>
+                    </div>
+                    <div class="mob-metric">
+                      <span class="mob-metric-lbl">NAV</span>
+                      <span class="mob-metric-val">{{ inst.nav ? ('₹' + (inst.nav | number:'1.2-2')) : '—' }}</span>
+                    </div>
+                    <div class="mob-metric">
+                      <span class="mob-metric-lbl">Source</span>
+                      <span class="mob-metric-val">{{ inst.confirmationSource || '—' }}</span>
+                    </div>
+                  </div>
+                </div>
+              }
             </div>
+          } @else {
+            <app-empty-state
+              icon="receipt_long"
+              title="No Installments Logged Yet"
+              description="Installments will appear as scheduled dates arrive and are verified." />
           }
         </div>
 
         <div class="modal-footer">
-          <button class="btn btn-primary" (click)="closeHistoryModal()">Close</button>
+          <button type="button" class="btn btn-primary" (click)="closeHistoryModal()">Close</button>
         </div>
       </div>
     </div>
@@ -1584,8 +1875,8 @@
 
   <!-- ── Delete Confirmation Warning Modal ── -->
   @if (showDeleteModal()) {
-    <div class="modal-backdrop" (click)="closeDeleteModal()">
-      <div class="modal-card delete-warning-modal" (click)="$event.stopPropagation()">
+    <div class="modal-overlay" (click)="closeDeleteModal()">
+      <div class="modal delete-warning-modal" (click)="$event.stopPropagation()">
         <div class="delete-warning-icon">
           <span class="material-icons">warning_amber</span>
         </div>
@@ -1599,11 +1890,11 @@
           <div class="delete-items-summary">
             <div class="delete-summary-row">
               <span class="delete-summary-label">Plan Name:</span>
-              <span class="delete-summary-val font-semibold">{{ sip.name }}</span>
+              <span class="delete-summary-val fw-semibold">{{ sip.name }}</span>
             </div>
             <div class="delete-summary-row">
               <span class="delete-summary-label">Installment:</span>
-              <span class="delete-summary-val">{{ sip.amount | currency:'INR':'symbol':'1.0-0' }} / {{ sip.frequency }}</span>
+              <span class="delete-summary-val tabular-nums">{{ sip.amount | currency:'INR':'symbol':'1.0-0' }} / {{ sip.frequency }}</span>
             </div>
             @if (sip.folioNumber) {
               <div class="delete-summary-row">
@@ -1613,7 +1904,7 @@
             }
             <div class="delete-summary-row">
               <span class="delete-summary-label">Confirmed Invested:</span>
-              <span class="delete-summary-val">{{ (sip.totalInvested || 0) | currency:'INR':'symbol':'1.0-0' }}</span>
+              <span class="delete-summary-val tabular-nums">{{ (sip.totalInvested || 0) | currency:'INR':'symbol':'1.0-0' }}</span>
             </div>
           </div>
         }
@@ -1623,10 +1914,10 @@
         </p>
 
         <div class="modal-actions-grid">
-          <button class="btn btn-secondary" (click)="closeDeleteModal()" [disabled]="deleting()">Cancel</button>
-          <button class="btn btn-danger" (click)="confirmDeleteSip()" [disabled]="deleting()">
+          <button type="button" class="btn btn-secondary" (click)="closeDeleteModal()" [disabled]="deleting()">Cancel</button>
+          <button type="button" class="btn btn-danger" (click)="confirmDeleteSip()" [disabled]="deleting()">
             @if (deleting()) {
-              <span class="material-icons spin">sync</span>
+              <span class="material-icons spinning">sync</span>
               <span>Deleting...</span>
             } @else {
               <span class="material-icons sm-icon">delete</span>
@@ -1642,8 +1933,8 @@
   <!-- MODAL: SKIP THIS MONTH'S INSTALLMENT                                    -->
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   @if (showSkipModal()) {
-    <div class="modal-backdrop" (click)="closeSkipModal()">
-      <div class="modal-card skip-warning-modal" (click)="$event.stopPropagation()">
+    <div class="modal-overlay" (click)="closeSkipModal()">
+      <div class="modal skip-warning-modal" (click)="$event.stopPropagation()">
         <div class="skip-modal-icon" [class.warning-pulse]="skipWorkingDays() <= 3">
           <span class="material-icons">
             {{ skipWorkingDays() <= 3 ? 'warning_amber' : 'event_busy' }}
@@ -1653,15 +1944,14 @@
         <h3 class="skip-modal-title">Skip Next Installment</h3>
 
         @if (sipToSkip(); as sip) {
-          <!-- Plan Summary Box -->
           <div class="skip-plan-summary">
             <div class="skip-summary-row">
               <span class="skip-summary-label">Plan</span>
-              <span class="skip-summary-val font-semibold">{{ sip.name }}</span>
+              <span class="skip-summary-val fw-semibold">{{ sip.name }}</span>
             </div>
             <div class="skip-summary-row">
               <span class="skip-summary-label">Amount</span>
-              <span class="skip-summary-val amount-val">{{ sip.amount | currency:'INR':'symbol':'1.0-0' }}</span>
+              <span class="skip-summary-val amount-val tabular-nums">{{ sip.amount | currency:'INR':'symbol':'1.0-0' }}</span>
             </div>
             <div class="skip-summary-row">
               <span class="skip-summary-label">Scheduled Date</span>
@@ -1671,9 +1961,9 @@
               <span class="skip-summary-label">Notice</span>
               <span class="skip-summary-val">
                 @if (skipWorkingDays() <= 3) {
-                  <span class="badge badge-warning">⚡ {{ skipWorkingDays() }} working day(s) left</span>
+                  <span class="badge badge-warning">{{ skipWorkingDays() }} working day(s) left</span>
                 } @else {
-                  <span class="badge badge-info">📅 {{ skipWorkingDays() }} working days ahead</span>
+                  <span class="badge badge-info">{{ skipWorkingDays() }} working days ahead</span>
                 }
               </span>
             </div>
@@ -1690,13 +1980,14 @@
         }
 
         <div class="modal-actions-grid">
-          <button class="btn btn-secondary" (click)="closeSkipModal()">
+          <button type="button" class="btn btn-secondary" (click)="closeSkipModal()">
             Cancel
           </button>
           <button
+            type="button"
             class="btn"
             [class.btn-warning]="skipWorkingDays() <= 3"
-            [class.btn-primary]="skipWorkingDays() > 3"
+            [class.btn-emerald]="skipWorkingDays() > 3"
             (click)="confirmSkipSip()">
             <span class="material-icons sm-icon">skip_next</span>
             <span>Skip Installment</span>

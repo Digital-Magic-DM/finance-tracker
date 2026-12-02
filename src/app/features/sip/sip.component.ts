@@ -1,6 +1,14 @@
-import { Component, inject, signal, computed, OnInit, HostListener, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, signal, computed, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, viewChild } from '@angular/core';
 import { CommonModule, CurrencyPipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
+import {
+  PageControlBarComponent,
+  HeroSummaryCardComponent,
+  HeroMetricItem,
+  FloatingMenuTriggerDirective,
+  CustomSelectDirective,
+  EmptyStateComponent,
+} from '../../shared/ui';
 import { SipService } from '../../services/sip.service';
 import { GoalService } from '../../services/goal.service';
 import { MarketCalendarService } from '../../services/market-calendar.service';
@@ -26,7 +34,17 @@ import { GOAL_CATEGORY_CONFIG } from '../../models/goal.models';
 @Component({
   selector: 'app-sip',
   standalone: true,
-  imports: [CommonModule, FormsModule, CurrencyPipe, DecimalPipe],
+  imports: [
+    CommonModule,
+    FormsModule,
+    CurrencyPipe,
+    DecimalPipe,
+    PageControlBarComponent,
+    HeroSummaryCardComponent,
+    FloatingMenuTriggerDirective,
+    CustomSelectDirective,
+    EmptyStateComponent,
+  ],
   templateUrl: './sip.component.html',
   styleUrls: ['./sip.component.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -37,8 +55,11 @@ export class SipComponent implements OnInit {
   public calendarService = inject(MarketCalendarService);
   public navService = inject(AmfiNavService);
   private snackbar = inject(SnackbarService);
+  private cdr = inject(ChangeDetectorRef);
 
-  showExportDropdown = signal(false);
+  private readonly schemeMenu = viewChild<FloatingMenuTriggerDirective>('schemeMenu');
+
+  readonly hideAmounts = signal(false);
   showDeleteModal = signal(false);
   sipPendingDeletion = signal<Sip | null>(null);
   deleting = signal(false);
@@ -74,14 +95,62 @@ export class SipComponent implements OnInit {
       .sort((a, b) => a.workingDays - b.workingDays);
   });
 
-  toggleExportDropdown(event?: Event) {
-    if (event) event.stopPropagation();
-    this.showExportDropdown.update(v => !v);
+  toggleHideAmounts() {
+    this.hideAmounts.update((v) => !v);
   }
 
-  @HostListener('document:click')
-  closeExportDropdown() {
-    this.showExportDropdown.set(false);
+  readonly heroMainAmount = computed(() => {
+    const amt = Math.round(this.sipService.summaryMetrics().totalMonthlyCommitment || 0);
+    return `₹${amt.toLocaleString('en-IN')}`;
+  });
+
+  readonly heroSubLabel = computed(() => {
+    const m = this.sipService.summaryMetrics();
+    const total = this.sipService.sips().length;
+    return `Monthly outflow across ${m.totalActiveSips} active plans · ${total} total registered`;
+  });
+
+  readonly heroMetrics = computed<HeroMetricItem[]>(() => {
+    const m = this.sipService.summaryMetrics();
+    const nextSip = m.nextUpcomingSip;
+    return [
+      {
+        label: 'Confirmed Invested',
+        value: `₹${Math.round(m.totalInvested || 0).toLocaleString('en-IN')}`,
+        subValue: `${m.totalConfirmedInstallments} confirmed allotments`,
+        tone: 'teal',
+      },
+      {
+        label: 'Next Debit',
+        value: nextSip ? `₹${Math.round(nextSip.amount || 0).toLocaleString('en-IN')}` : '—',
+        subValue: nextSip
+          ? `${nextSip.sipName} · ${nextSip.daysRemaining === 0 ? 'Debiting Today' : 'in ' + nextSip.daysRemaining + 'd'}`
+          : 'All active plans up-to-date',
+        tone: nextSip && nextSip.daysRemaining <= 3 ? 'negative' : 'default',
+        maskable: !!nextSip,
+      },
+      {
+        label: 'Active Auto-Invest',
+        value: `${m.totalActiveSips} Plans`,
+        subValue: m.totalPendingAllotments > 0
+          ? `${m.totalPendingAllotments} pending verification`
+          : `${this.sipService.sips().length} total registered`,
+        tone: m.totalPendingAllotments > 0 ? 'negative' : 'default',
+        maskable: false,
+      },
+    ];
+  });
+
+  onSearchQueryChange(query: string) {
+    this.searchQuery.set(query);
+    if (query.trim() && this.activeTab() !== 'active') {
+      this.activeTab.set('active');
+    }
+  }
+
+  clearFilters() {
+    this.searchQuery.set('');
+    this.selectedCategory.set('All');
   }
   private assetService = inject(AssetService);
   public reportExport = inject(ReportExportService);
@@ -253,11 +322,11 @@ export class SipComponent implements OnInit {
     }
 
     if (matching.length > 0) {
-      this.schemeSelectMode.set('asset');
+      this.setSchemeSelectMode('asset');
     } else if (cat === 'MutualFund' || cat === 'ETF') {
-      this.schemeSelectMode.set('amfi');
+      this.setSchemeSelectMode('amfi');
     } else {
-      this.schemeSelectMode.set('custom');
+      this.setSchemeSelectMode('custom');
     }
   }
 
@@ -576,15 +645,33 @@ export class SipComponent implements OnInit {
   }
 
   // ── Scheme Search ──
+  setSchemeSelectMode(mode: 'asset' | 'amfi' | 'custom') {
+    this.schemeSelectMode.set(mode);
+    if (mode !== 'amfi') {
+      this.schemeMenu()?.close();
+    }
+  }
+
   async onSearchSchemeInput(val: string) {
-    if (!val || val.length < 3) {
+    if (!val || val.trim().length < 3) {
       this.schemeSearchResults.set([]);
+      this.schemeMenu()?.close();
       return;
     }
     this.isSearchingSchemes.set(true);
     try {
       const results = await this.navService.searchSchemes(val);
       this.schemeSearchResults.set(results);
+      this.cdr.detectChanges();
+      if (results.length > 0 && this.schemeSelectMode() === 'amfi') {
+        if (this.schemeMenu()?.isOpen()) {
+          this.schemeMenu()?.reposition();
+        } else {
+          this.schemeMenu()?.open();
+        }
+      } else {
+        this.schemeMenu()?.close();
+      }
     } finally {
       this.isSearchingSchemes.set(false);
     }
@@ -594,6 +681,7 @@ export class SipComponent implements OnInit {
     this.sipFormName = scheme.schemeName;
     this.sipFormSchemeCode = scheme.schemeCode;
     this.schemeSearchResults.set([]);
+    this.schemeMenu()?.close();
 
     // Auto-detect Plan Type & Option
     const lower = scheme.schemeName.toLowerCase();
@@ -696,6 +784,8 @@ export class SipComponent implements OnInit {
   }
 
   closeAddEditModal() {
+    this.schemeMenu()?.close();
+    FloatingMenuTriggerDirective.closeAll();
     this.showAddEditModal.set(false);
     this.editingSipId.set(null);
     this.schemeSearchResults.set([]);
