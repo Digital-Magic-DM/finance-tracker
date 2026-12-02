@@ -24,21 +24,14 @@ import { SecurityRemediationModalComponent } from '../shared/security-remediatio
 import { PinSecurityService } from '../services/pin-security.service';
 import { DeviceSessionService } from '../services/device-session.service';
 import { SipService } from '../services/sip.service';
+import { SectionVisibilityService } from '../services/section-visibility.service';
+import { selectMobileNavSections } from '../shared/utils/section-visibility.util';
 
 interface MobileNavTab {
   label: string;
   icon: string;
   route: string;
 }
-
-const SECONDARY_ROUTES = [
-  '/app/sip',
-  '/app/goals',
-  '/app/essentials',
-  '/app/emi',
-  '/app/settings',
-  '/app/market',
-];
 
 @Component({
   selector: 'app-layout',
@@ -63,15 +56,21 @@ export class LayoutComponent implements OnInit {
   pinSecurity = inject(PinSecurityService);
   deviceSessionService = inject(DeviceSessionService);
   sipService = inject(SipService); // Eagerly trigger market-aware auto-update engine
+  private sectionVisibility = inject(SectionVisibilityService);
   sidebarOpen = signal(false);
   sidebarCollapsed = signal(localStorage.getItem('fintracker_sidebar_collapsed') === 'true');
 
-  readonly mobileNavTabs: readonly MobileNavTab[] = [
-    { label: 'Dashboard', icon: 'dashboard', route: '/app/dashboard' },
-    { label: 'Assets', icon: 'account_balance_wallet', route: '/app/assets' },
-    { label: 'Transactions', icon: 'receipt_long', route: '/app/transactions' },
-    { label: 'Analytics', icon: 'analytics', route: '/app/analytics' },
-  ];
+  private readonly mobileNavState = computed(() =>
+    selectMobileNavSections(this.sectionVisibility.visibility())
+  );
+
+  readonly mobileNavTabs = computed<readonly MobileNavTab[]>(() =>
+    this.mobileNavState().primary.map((s) => ({
+      label: s.mobileLabel,
+      icon: s.icon,
+      route: s.route,
+    }))
+  );
 
   private currentUrl = toSignal(
     this.router.events.pipe(
@@ -83,7 +82,8 @@ export class LayoutComponent implements OnInit {
 
   readonly isMoreRouteActive = computed(() => {
     const url = this.currentUrl();
-    return SECONDARY_ROUTES.some((prefix) => url.startsWith(prefix));
+    const primaryRoutes = new Set(this.mobileNavTabs().map((t) => t.route));
+    return !primaryRoutes.has(url.split('?')[0]) && url.startsWith('/app/');
   });
 
   ngOnInit() {

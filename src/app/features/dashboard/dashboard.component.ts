@@ -26,6 +26,7 @@ import { EssentialsService } from '../../services/essentials.service';
 import { GoalService } from '../../services/goal.service';
 import { EmiService } from '../../services/emi.service';
 import { SipService } from '../../services/sip.service';
+import { SectionVisibilityService } from '../../services/section-visibility.service';
 import quotesDataFile from '../../../assets/quotes.json';
 
 @Component({
@@ -56,6 +57,7 @@ export class DashboardComponent implements OnInit {
     goalService = inject(GoalService);
     public emiService = inject(EmiService);
     public sipService = inject(SipService);
+    public sectionVisibility = inject(SectionVisibilityService);
 
     assets = toSignal(this.assetService.getAssets(), { initialValue: [] });
     transactions = toSignal(this.txService.getTransactions(), { initialValue: [] });

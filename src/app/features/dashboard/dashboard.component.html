@@ -34,68 +34,77 @@
   />
 
   <!-- Insights & Status Strip (Goals, Financial Health, Active SIPs, Loan EMIs) -->
-  <div class="dashboard-highlights-bar">
-    @if (goalService.goals().length > 0) {
-      <a class="highlight-chip goal-chip" routerLink="/app/goals" title="View Financial Goals Progress">
-        <div class="chip-icon-box tone-emerald">
-          <span class="material-icons">flag</span>
-        </div>
-        <div class="chip-text">
-          <span class="chip-label">Goal Progress</span>
-          <span class="chip-value tabular-nums">
-            {{ goalService.summaryMetrics().overallProgressPct }}% of ₹{{ hideAmounts() ? '••••••' : (goalService.summaryMetrics().totalTargetAmount | number:'1.0-0') }}
-          </span>
-        </div>
-        <span class="material-icons chip-arrow">arrow_forward</span>
-      </a>
-    }
+  @if (
+    (sectionVisibility.isVisible('goals') && goalService.goals().length > 0) ||
+    sectionVisibility.isVisible('essentials') ||
+    (sectionVisibility.isVisible('sip') && sipService.summaryMetrics().totalActiveSips > 0) ||
+    (sectionVisibility.isVisible('emi') && totalLiabilities() > 0)
+  ) {
+    <div class="dashboard-highlights-bar">
+      @if (sectionVisibility.isVisible('goals') && goalService.goals().length > 0) {
+        <a class="highlight-chip goal-chip" routerLink="/app/goals" title="View Financial Goals Progress">
+          <div class="chip-icon-box tone-emerald">
+            <span class="material-icons">flag</span>
+          </div>
+          <div class="chip-text">
+            <span class="chip-label">Goal Progress</span>
+            <span class="chip-value tabular-nums">
+              {{ goalService.summaryMetrics().overallProgressPct }}% of ₹{{ hideAmounts() ? '••••••' : (goalService.summaryMetrics().totalTargetAmount | number:'1.0-0') }}
+            </span>
+          </div>
+          <span class="material-icons chip-arrow">arrow_forward</span>
+        </a>
+      }
 
-    <a class="highlight-chip health-chip" routerLink="/app/essentials" title="View Financial Health Deep Dive">
-      <div class="chip-icon-box" [style.background]="healthStatus().bg" [style.color]="healthStatus().color">
-        <span class="material-icons">{{ healthStatus().icon }}</span>
-      </div>
-      <div class="chip-text">
-        <span class="chip-label">Financial Health</span>
-        <span class="chip-value tabular-nums" [style.color]="healthStatus().color">
-          {{ essentialsService.healthScore() }}/10 · {{ healthStatus().label }} ({{ essentialsService.runwayMonths() | number:'1.1-1' }}m runway)
-        </span>
-      </div>
-      <span class="material-icons chip-arrow">arrow_forward</span>
-    </a>
+      @if (sectionVisibility.isVisible('essentials')) {
+        <a class="highlight-chip health-chip" routerLink="/app/essentials" title="View Financial Health Deep Dive">
+          <div class="chip-icon-box" [style.background]="healthStatus().bg" [style.color]="healthStatus().color">
+            <span class="material-icons">{{ healthStatus().icon }}</span>
+          </div>
+          <div class="chip-text">
+            <span class="chip-label">Financial Health</span>
+            <span class="chip-value tabular-nums" [style.color]="healthStatus().color">
+              {{ essentialsService.healthScore() }}/10 · {{ healthStatus().label }} ({{ essentialsService.runwayMonths() | number:'1.1-1' }}m runway)
+            </span>
+          </div>
+          <span class="material-icons chip-arrow">arrow_forward</span>
+        </a>
+      }
 
-    @if (sipService.summaryMetrics().totalActiveSips > 0) {
-      <a class="highlight-chip sip-chip" routerLink="/app/sip" title="Manage SIP">
-        <div class="chip-icon-box tone-purple">
-          <span class="material-icons">autorenew</span>
-        </div>
-        <div class="chip-text">
-          <span class="chip-label">Monthly SIP Commitment</span>
-          <span class="chip-value tabular-nums tone-purple-text">
-            ₹{{ hideAmounts() ? '••••••' : (sipService.summaryMetrics().totalMonthlyCommitment | number:'1.0-0') }}/mo
-            @if (sipService.summaryMetrics().nextUpcomingSip; as nextSip) {
-              · Next: {{ nextSip.daysRemaining === 0 ? 'Debiting Today' : ('in ' + nextSip.daysRemaining + 'd') }}
-            }
-          </span>
-        </div>
-        <span class="material-icons chip-arrow">arrow_forward</span>
-      </a>
-    }
+      @if (sectionVisibility.isVisible('sip') && sipService.summaryMetrics().totalActiveSips > 0) {
+        <a class="highlight-chip sip-chip" routerLink="/app/sip" title="Manage SIP">
+          <div class="chip-icon-box tone-purple">
+            <span class="material-icons">autorenew</span>
+          </div>
+          <div class="chip-text">
+            <span class="chip-label">Monthly SIP Commitment</span>
+            <span class="chip-value tabular-nums tone-purple-text">
+              ₹{{ hideAmounts() ? '••••••' : (sipService.summaryMetrics().totalMonthlyCommitment | number:'1.0-0') }}/mo
+              @if (sipService.summaryMetrics().nextUpcomingSip; as nextSip) {
+                · Next: {{ nextSip.daysRemaining === 0 ? 'Debiting Today' : ('in ' + nextSip.daysRemaining + 'd') }}
+              }
+            </span>
+          </div>
+          <span class="material-icons chip-arrow">arrow_forward</span>
+        </a>
+      }
 
-    @if (totalLiabilities() > 0) {
-      <a class="highlight-chip emi-chip" routerLink="/app/emi" title="Manage Loans & Liabilities">
-        <div class="chip-icon-box tone-danger">
-          <span class="material-icons">credit_card</span>
-        </div>
-        <div class="chip-text">
-          <span class="chip-label">Loan Liabilities</span>
-          <span class="chip-value tabular-nums text-danger">
-            ₹{{ hideAmounts() ? '••••••' : (totalLiabilities() | number:'1.0-0') }} · ₹{{ hideAmounts() ? '••••' : (totalMonthlyEmi() | number:'1.0-0') }}/mo EMI
-          </span>
-        </div>
-        <span class="material-icons chip-arrow">arrow_forward</span>
-      </a>
-    }
-  </div>
+      @if (sectionVisibility.isVisible('emi') && totalLiabilities() > 0) {
+        <a class="highlight-chip emi-chip" routerLink="/app/emi" title="Manage Loans & Liabilities">
+          <div class="chip-icon-box tone-danger">
+            <span class="material-icons">credit_card</span>
+          </div>
+          <div class="chip-text">
+            <span class="chip-label">Loan Liabilities</span>
+            <span class="chip-value tabular-nums text-danger">
+              ₹{{ hideAmounts() ? '••••••' : (totalLiabilities() | number:'1.0-0') }} · ₹{{ hideAmounts() ? '••••' : (totalMonthlyEmi() | number:'1.0-0') }}/mo EMI
+            </span>
+          </div>
+          <span class="material-icons chip-arrow">arrow_forward</span>
+        </a>
+      }
+    </div>
+  }
 
   <!-- Soft-Minimalist Daily Insight Card -->
   @if (dailyQuote(); as quote) {

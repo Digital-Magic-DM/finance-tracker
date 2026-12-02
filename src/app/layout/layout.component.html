@@ -34,7 +34,7 @@
 
     <!-- Mobile Fixed Bottom Tab Bar (<= 768px) -->
     <nav class="mobile-bottom-nav" aria-label="Mobile navigation">
-      @for (tab of mobileNavTabs; track tab.route) {
+      @for (tab of mobileNavTabs(); track tab.route) {
         <a
           class="bottom-nav-item"
           [routerLink]="tab.route"

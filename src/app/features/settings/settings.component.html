@@ -218,6 +218,59 @@
           </div>
         </div>
 
+        <!-- Customize Visible Sections -->
+        <div class="card section-visibility-card">
+          <div class="card-header-flex">
+            <h3 class="card-section-title">
+              <span class="material-icons" style="font-size: 22px;">tune</span>
+              Visible Sections &amp; Navigation
+            </h3>
+            <div class="section-vis-header-actions">
+              <span class="badge badge-muted">
+                {{ sectionVisibility.toggleableSections.length - sectionVisibility.hiddenCount() }} / {{ sectionVisibility.toggleableSections.length }} Enabled
+              </span>
+              @if (sectionVisibility.hiddenCount() > 0) {
+                <button type="button" class="btn btn-secondary btn-sm-compact" (click)="resetVisibleSections()">
+                  Show All
+                </button>
+              }
+            </div>
+          </div>
+          <p class="card-description">
+            Choose which features appear in your sidebar, mobile navigation bar, and dashboard quick links. Dashboard and Settings always stay visible.
+          </p>
+
+          <div class="section-toggle-grid">
+            @for (sec of sectionVisibility.toggleableSections; track sec.id) {
+              @let enabled = sectionVisibility.isVisible(sec.id);
+              <div class="section-toggle-item" [class.is-hidden-sec]="!enabled">
+                <div class="section-toggle-meta">
+                  <div class="section-icon-pill" [class.active]="enabled">
+                    <span class="material-icons">{{ sec.icon }}</span>
+                  </div>
+                  <div class="section-text">
+                    <div class="section-title-line">
+                      <span class="section-name">{{ sec.label }}</span>
+                    </div>
+                    <p class="section-desc">{{ sec.description }}</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  class="toggle-btn"
+                  [class.on]="enabled"
+                  (click)="toggleAppSection(sec.id, sec.label)"
+                  [attr.aria-label]="(enabled ? 'Hide ' : 'Show ') + sec.label"
+                  [attr.aria-pressed]="enabled">
+                  <span class="toggle-knob">
+                    <span class="material-icons knob-icon">{{ enabled ? 'visibility' : 'visibility_off' }}</span>
+                  </span>
+                </button>
+              </div>
+            }
+          </div>
+        </div>
+
         <!-- Preferences & Data List -->
         <div class="card settings-list">
           <!-- Theme Toggle -->

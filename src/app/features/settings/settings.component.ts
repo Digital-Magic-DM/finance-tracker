@@ -30,6 +30,8 @@ import { AssetType, TransactionType, getAssetAppSource } from '../../models/fina
 import { McpAuthService } from '../../services/mcp-auth.service';
 import { SplashScreenService } from '../../services/splash-screen.service';
 import { SipService } from '../../services/sip.service';
+import { SectionVisibilityService } from '../../services/section-visibility.service';
+import { AppSectionId } from '../../shared/utils/section-visibility.util';
 import { environment } from '../../../environments/environment';
 
 export type SettingsSubPage = 'basic' | 'reports' | 'pin' | 'devices' | 'mcp';
@@ -63,6 +65,7 @@ export class SettingsComponent implements OnInit {
     reportExport = inject(ReportExportService);
     mcpAuth = inject(McpAuthService);
     splashService = inject(SplashScreenService);
+    sectionVisibility = inject(SectionVisibilityService);
     private assetService = inject(AssetService);
     private txService = inject(TransactionService);
     priceService = inject(PriceService);
@@ -158,6 +161,20 @@ export class SettingsComponent implements OnInit {
             queryParamsHandling: 'merge',
             replaceUrl: true
         });
+    }
+
+    toggleAppSection(id: AppSectionId, label: string) {
+        const willShow = !this.sectionVisibility.isVisible(id);
+        this.sectionVisibility.toggleSection(id);
+        this.snackbar.show(
+            `${label} ${willShow ? 'shown in navigation' : 'hidden from navigation'}.`,
+            'info'
+        );
+    }
+
+    resetVisibleSections() {
+        this.sectionVisibility.resetAll();
+        this.snackbar.show('All navigation sections restored.', 'success');
     }
 
     setReportCategory(cat: ReportCategory) {

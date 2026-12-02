@@ -17,7 +17,7 @@
   <!-- Navigation -->
   <nav class="sidebar-nav">
     <span class="nav-label">MENU</span>
-    @for (item of navItems; track item.route) {
+    @for (item of navItems(); track item.route) {
       <a
         class="nav-item"
         [routerLink]="item.route"

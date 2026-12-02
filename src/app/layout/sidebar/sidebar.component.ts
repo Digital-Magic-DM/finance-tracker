@@ -1,10 +1,13 @@
-import { Component, inject, output, input, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, output, input, computed, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 import { PwaService } from '../../services/pwa.service';
+import { SectionVisibilityService } from '../../services/section-visibility.service';
+import { AppSectionId } from '../../shared/utils/section-visibility.util';
 import { VERSION } from '../../../environments/version';
 
 interface NavItem {
+    id: AppSectionId;
     label: string;
     icon: string;
     route: string;
@@ -22,6 +25,7 @@ interface NavItem {
 export class SidebarComponent {
     private authService = inject(AuthService);
     public pwaService = inject(PwaService);
+    private sectionVisibility = inject(SectionVisibilityService);
     collapsed = input(false);
     closeSidebar = output<void>();
     toggleCollapse = output<void>();
@@ -33,18 +37,17 @@ export class SidebarComponent {
             window.location.hostname === '127.0.0.1' ||
             window.location.hostname.startsWith('192.168.'));
 
-    readonly navItems: readonly NavItem[] = [
-        // { label: 'Live Market', icon: 'bolt', route: '/app/market' },
-        { label: 'Dashboard', icon: 'dashboard', route: '/app/dashboard' },
-        { label: 'Assets', icon: 'account_balance_wallet', route: '/app/assets' },
-        { label: 'Transactions', icon: 'receipt_long', route: '/app/transactions' },
-        { label: 'SIP', icon: 'autorenew', route: '/app/sip' },
-        { label: 'Financial Goals', icon: 'flag', route: '/app/goals' },
-        { label: 'Analytics', icon: 'analytics', route: '/app/analytics' },
-        { label: 'Essentials', icon: 'health_and_safety', route: '/app/essentials' },
-        { label: 'EMI & Loans', icon: 'credit_score', route: '/app/emi' },
-        { label: 'Settings', icon: 'settings', route: '/app/settings' },
-    ];
+    readonly navItems = computed<readonly NavItem[]>(() => {
+        const vis = this.sectionVisibility.visibility();
+        return this.sectionVisibility.sections
+            .filter((s) => vis[s.id] !== false)
+            .map((s) => ({
+                id: s.id,
+                label: s.label,
+                icon: s.icon,
+                route: s.route,
+            }));
+    });
 
     signOut() {
         this.authService.signOut().subscribe();
