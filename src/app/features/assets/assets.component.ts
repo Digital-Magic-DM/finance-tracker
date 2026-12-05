@@ -25,6 +25,16 @@ import {
     EmptyStateComponent,
 } from '../../shared/ui';
 import { SipService } from '../../services/sip.service';
+import {
+    computePortfolioSummary,
+    getAssetInrCost,
+    getAssetInrDayGain,
+    getAssetInrValue,
+    getAssetNativeDayGain,
+    getAssetNativeValue,
+    hasAssetDayChange,
+    isNonMarketAssetType,
+} from '../../shared/utils/portfolio-summary.util';
 
 type AssetSortField =
     | 'name'
@@ -141,7 +151,8 @@ export class AssetsComponent implements OnInit {
     // ── Segment-Specific Asset Collections ──
     growwStocksAssets = computed(() => {
         const list = this.activeAssets();
-        const cat = this.stockCategoryFilter();
+        const applySegmentFilters = this.mainAssetTab() !== 'all';
+        const cat = applySegmentFilters ? this.stockCategoryFilter() : 'ALL';
         const q = this.searchQuery().trim().toLowerCase();
         let res = list.filter(a => {
             const isStockLike = a.type === AssetType.Stock ||
@@ -167,7 +178,7 @@ export class AssetsComponent implements OnInit {
             );
         }
 
-        const sub = this.subFilter();
+        const sub = applySegmentFilters ? this.subFilter() : 'all';
         if (sub === 'gainers') res = res.filter(a => this.getGain(a) > 0);
         else if (sub === 'losers') res = res.filter(a => this.getGain(a) < 0);
 
@@ -183,7 +194,7 @@ export class AssetsComponent implements OnInit {
                 (a.symbol && a.symbol.toLowerCase().includes(q))
             );
         }
-        const sub = this.subFilter();
+        const sub = this.mainAssetTab() === 'all' ? 'all' : this.subFilter();
         if (sub === 'gainers') list = list.filter(a => this.getGain(a) > 0);
         else if (sub === 'losers') list = list.filter(a => this.getGain(a) < 0);
 
@@ -191,7 +202,7 @@ export class AssetsComponent implements OnInit {
     });
 
     growwBondsAssets = computed(() => {
-        const cat = this.bondCategoryFilter();
+        const cat = this.mainAssetTab() === 'all' ? 'ALL' : this.bondCategoryFilter();
         let list = this.activeAssets().filter(a => {
             const isBond = a.type === AssetType.Bond || this.isSgbAsset(a);
             const isFd = a.type === AssetType.FixedDeposit;
@@ -249,8 +260,8 @@ export class AssetsComponent implements OnInit {
     ]);
 
     // ── Segment Financial Totals ──
-    stocksInvested = computed(() => this.growwStocksAssets().reduce((sum, a) => sum + (a.buyPrice * a.quantity * this.getFxRate(a)), 0));
-    stocksCurrentVal = computed(() => this.growwStocksAssets().reduce((sum, a) => sum + ((a.currentPrice > 0 ? a.currentPrice : a.buyPrice) * a.quantity * this.getFxRate(a)), 0));
+    stocksInvested = computed(() => this.growwStocksAssets().reduce((sum, a) => sum + getAssetInrCost(a, this.getFxRate(a)), 0));
+    stocksCurrentVal = computed(() => this.growwStocksAssets().reduce((sum, a) => sum + getAssetInrValue(a, this.getFxRate(a)), 0));
     stocksTotalGain = computed(() => this.stocksCurrentVal() - this.stocksInvested());
     stocksTotalGainPct = computed(() => {
         const inv = this.stocksInvested();
@@ -304,12 +315,9 @@ export class AssetsComponent implements OnInit {
         return Math.round(cagr * 100) / 100;
     });
 
-    bondsInvested = computed(() => this.growwBondsAssets().reduce((sum, a) => {
-        if (a.type === AssetType.SavingsAccount || a.type === AssetType.Cash) {
-            return sum + this.getAssetValue(a);
-        }
-        return sum + (a.buyPrice * a.quantity);
-    }, 0));
+    bondsInvested = computed(() =>
+        this.growwBondsAssets().reduce((sum, a) => sum + getAssetInrCost(a, this.getFxRate(a)), 0)
+    );
 
     bondsReceived = computed(() => {
         return this.growwBondsAssets()
@@ -357,36 +365,21 @@ export class AssetsComponent implements OnInit {
         this.bankCashOnlyAssets().reduce((sum, a) => sum + this.getAnnualInterest(a), 0)
     );
 
-    allAssetsInvested = computed(() =>
-        this.allVisibleAssets().reduce((sum, a) => {
-            if (a.type === AssetType.SavingsAccount || a.type === AssetType.Cash) {
-                return sum + this.getAssetValue(a);
-            }
-            return sum + (a.buyPrice * a.quantity * this.getFxRate(a));
-        }, 0)
+    allPortfolioSummary = computed(() =>
+        computePortfolioSummary(this.allVisibleAssets(), (a) => this.getFxRate(a))
     );
 
-    allAssetsCurrentVal = computed(() =>
-        this.allVisibleAssets().reduce((sum, a) => sum + this.getAssetValue(a), 0)
-    );
+    allAssetsInvested = computed(() => this.allPortfolioSummary().investedValue);
 
-    allAssetsTotalGain = computed(() => this.allAssetsCurrentVal() - this.allAssetsInvested());
-    allAssetsTotalGainPct = computed(() => {
-        const inv = this.allAssetsInvested();
-        return inv > 0 ? (this.allAssetsTotalGain() / inv) * 100 : 0;
-    });
+    allAssetsCurrentVal = computed(() => this.allPortfolioSummary().currentValue);
 
-    allAssets1DGain = computed(() =>
-        this.allVisibleAssets().reduce((sum, a) => {
-            if (!a.currentPrice || !a.dailyChange) return sum;
-            return sum + (a.quantity * a.currentPrice * this.getFxRate(a) * (a.dailyChange / 100));
-        }, 0)
-    );
+    allAssetsTotalGain = computed(() => this.allPortfolioSummary().totalGain);
 
-    allAssets1DGainPct = computed(() => {
-        const val = this.allAssetsCurrentVal();
-        return val > 0 ? (this.allAssets1DGain() / val) * 100 : 0;
-    });
+    allAssetsTotalGainPct = computed(() => this.allPortfolioSummary().totalGainPct);
+
+    allAssets1DGain = computed(() => this.allPortfolioSummary().dayGain);
+
+    allAssets1DGainPct = computed(() => this.allPortfolioSummary().dayGainPct);
 
     allMainAmount = computed(() => `₹${this.formatNum(this.allAssetsCurrentVal(), '1.2-2')}`);
 
@@ -1186,11 +1179,11 @@ export class AssetsComponent implements OnInit {
     }
 
     totalValue = computed(() =>
-        this.filteredAssets().reduce((s, a) => s + (a.quantity * (a.currentPrice > 0 ? a.currentPrice : (this.isNonMarketAsset(a) ? a.buyPrice : 0)) * this.getFxRate(a)), 0)
+        this.filteredAssets().reduce((s, a) => s + getAssetInrValue(a, this.getFxRate(a)), 0)
     );
 
     totalInvested = computed(() =>
-        this.filteredAssets().reduce((s, a) => s + (a.buyPrice * a.quantity * this.getFxRate(a)), 0)
+        this.filteredAssets().reduce((s, a) => s + getAssetInrCost(a, this.getFxRate(a)), 0)
     );
 
     totalOverallGain = computed(() =>
@@ -1207,12 +1200,7 @@ export class AssetsComponent implements OnInit {
     });
 
     totalDaysGain = computed(() => {
-        return this.filteredAssets().reduce((s, a) => {
-            const cp = a.currentPrice > 0 ? a.currentPrice : 0;
-            const pct = (a.dailyChange || 0) / 100;
-            const daily = cp * pct * a.quantity * this.getFxRate(a);
-            return s + daily;
-        }, 0);
+        return this.filteredAssets().reduce((s, a) => s + getAssetInrDayGain(a, this.getFxRate(a)), 0);
     });
 
     totalDaysGainPct = computed(() => {
@@ -1645,7 +1633,7 @@ export class AssetsComponent implements OnInit {
     }
 
     isNonMarketAsset(a: Asset): boolean {
-        return a.type === AssetType.Cash || a.type === AssetType.SavingsAccount || a.type === AssetType.RealEstate || a.type === AssetType.Bond || a.type === AssetType.FixedDeposit;
+        return isNonMarketAssetType(a);
     }
 
     getGain(a: Asset) {
@@ -1659,20 +1647,15 @@ export class AssetsComponent implements OnInit {
     }
 
     getAssetValue(a: Asset) {
-        const cp = a.currentPrice > 0 ? a.currentPrice : (this.isNonMarketAsset(a) ? a.buyPrice : 0);
-        return a.quantity * cp;
+        return getAssetNativeValue(a);
     }
 
     hasAssetDayGain(a: Asset): boolean {
-        if (this.isNonMarketAsset(a)) return false;
-        return a.currentPrice > 0 && a.dailyChange !== undefined && a.dailyChange !== null;
+        return hasAssetDayChange(a);
     }
 
     getAssetDayGain(a: Asset): number {
-        if (!this.hasAssetDayGain(a)) return 0;
-        const cp = a.currentPrice > 0 ? a.currentPrice : 0;
-        const pct = (a.dailyChange || 0) / 100;
-        return cp * pct * (a.quantity || 0);
+        return getAssetNativeDayGain(a);
     }
 
     getAssetSparkline(asset: Asset): { path: string; isPositive: boolean; stroke: string } {

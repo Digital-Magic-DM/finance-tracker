@@ -27,6 +27,7 @@ import { GoalService } from '../../services/goal.service';
 import { EmiService } from '../../services/emi.service';
 import { SipService } from '../../services/sip.service';
 import { SectionVisibilityService } from '../../services/section-visibility.service';
+import { getAssetInrDayGain, getAssetInrValue } from '../../shared/utils/portfolio-summary.util';
 import quotesDataFile from '../../../assets/quotes.json';
 
 @Component({
@@ -171,11 +172,7 @@ export class DashboardComponent implements OnInit {
     }
 
     totalNetWorth = computed(() =>
-        this.assets().reduce((sum, a) => {
-            const cp = a.currentPrice > 0 ? a.currentPrice : (a.type === AssetType.Cash || a.type === AssetType.SavingsAccount || a.type === AssetType.RealEstate || a.type === AssetType.Bond || a.type === AssetType.FixedDeposit ? a.buyPrice : 0);
-            const fx = this.getFxRate(a);
-            return sum + (a.quantity * cp * fx);
-        }, 0)
+        this.assets().reduce((sum, a) => sum + getAssetInrValue(a, this.getFxRate(a)), 0)
     );
 
     totalCost = computed(() =>
@@ -192,12 +189,7 @@ export class DashboardComponent implements OnInit {
     );
 
     totalDaysGain = computed(() => {
-        return this.assets().reduce((s, a) => {
-            const cp = a.currentPrice > 0 ? a.currentPrice : 0;
-            const pct = (a.dailyChange || 0) / 100;
-            const daily = cp * pct * a.quantity * this.getFxRate(a);
-            return s + daily;
-        }, 0);
+        return this.assets().reduce((s, a) => s + getAssetInrDayGain(a, this.getFxRate(a)), 0);
     });
 
     totalDaysGainPct = computed(() => {
