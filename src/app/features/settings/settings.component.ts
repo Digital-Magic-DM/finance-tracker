@@ -28,7 +28,6 @@ import {
 } from '../../shared/ui';
 import { AssetType, TransactionType, getAssetAppSource } from '../../models/finance.models';
 import { McpAuthService } from '../../services/mcp-auth.service';
-import { SplashScreenService } from '../../services/splash-screen.service';
 import { SipService } from '../../services/sip.service';
 import { SectionVisibilityService } from '../../services/section-visibility.service';
 import { AppSectionId } from '../../shared/utils/section-visibility.util';
@@ -64,7 +63,6 @@ export class SettingsComponent implements OnInit {
     deviceService = inject(DeviceSessionService);
     reportExport = inject(ReportExportService);
     mcpAuth = inject(McpAuthService);
-    splashService = inject(SplashScreenService);
     sectionVisibility = inject(SectionVisibilityService);
     private assetService = inject(AssetService);
     private txService = inject(TransactionService);
