@@ -317,7 +317,13 @@
         </div>
       </app-hero-summary-card>
     } @else {
-      <h3 class="section-sub-heading">Stocks &amp; Equity ({{ growwStocksAssets().length }})</h3>
+      <div class="section-heading-row">
+        <h3 class="section-sub-heading">Stocks &amp; Equity ({{ growwStocksAssets().length }})</h3>
+        <button type="button" class="btn-section-jump" (click)="setMainAssetTab('stocks')">
+          <span>Open Stocks</span>
+          <span class="material-icons">arrow_forward</span>
+        </button>
+      </div>
     }
 
     <!-- Holdings Table (Desktop) / Mobile Cards -->
@@ -589,7 +595,13 @@
           </div>
         </app-hero-summary-card>
       } @else {
-        <h3 class="section-sub-heading">Mutual Funds ({{ growwMfAssets().length }})</h3>
+        <div class="section-heading-row">
+          <h3 class="section-sub-heading">Mutual Funds ({{ growwMfAssets().length }})</h3>
+          <button type="button" class="btn-section-jump" (click)="setMainAssetTab('mutual_funds')">
+            <span>Open Mutual Funds</span>
+            <span class="material-icons">arrow_forward</span>
+          </button>
+        </div>
       }
 
       <!-- Mutual Funds Grid Table (Desktop) / Cards (Mobile) -->
@@ -899,7 +911,15 @@
     @if ((mainAssetTab() === 'bonds' && growwBondsAssets().length > 0) || (mainAssetTab() === 'bank_cash' && bankCashOnlyAssets().length > 0) || mainAssetTab() === 'all') {
       <!-- 3A. Actual Bonds & SGBs Section -->
       @if ((mainAssetTab() === 'bonds' || mainAssetTab() === 'all') && onlyBondsAssets().length > 0) {
-        @if (mainAssetTab() === 'all' || bankAndDepositAssets().length > 0) {
+        @if (mainAssetTab() === 'all') {
+          <div class="section-heading-row">
+            <h3 class="section-sub-heading">Bonds &amp; SGBs ({{ onlyBondsAssets().length }})</h3>
+            <button type="button" class="btn-section-jump" (click)="setMainAssetTab('bonds')">
+              <span>Open Bonds &amp; FDs</span>
+              <span class="material-icons">arrow_forward</span>
+            </button>
+          </div>
+        } @else if (bankAndDepositAssets().length > 0) {
           <h3 class="section-sub-heading">Bonds &amp; SGBs ({{ onlyBondsAssets().length }})</h3>
         }
         <div class="groww-grid-table unified-grid-table desktop-only">
@@ -1075,7 +1095,23 @@
       <!-- 3B. Bank Accounts, Fixed Deposits & Cash Section -->
       @if (bankAndDepositAssets().length > 0) {
         @if (mainAssetTab() === 'all') {
-          <h3 class="section-sub-heading">Fixed Deposits, Bank &amp; Cash ({{ bankAndDepositAssets().length }})</h3>
+          <div class="section-heading-row">
+            <h3 class="section-sub-heading">Fixed Deposits, Bank &amp; Cash ({{ bankAndDepositAssets().length }})</h3>
+            <div class="section-jump-group">
+              @if (fdOnlyAssets().length > 0) {
+                <button type="button" class="btn-section-jump" (click)="setMainAssetTab('bonds'); setBondCategoryFilter('FD')">
+                  <span>FDs</span>
+                  <span class="material-icons">arrow_forward</span>
+                </button>
+              }
+              @if (bankCashOnlyAssets().length > 0) {
+                <button type="button" class="btn-section-jump" (click)="setMainAssetTab('bank_cash')">
+                  <span>Bank &amp; Cash</span>
+                  <span class="material-icons">arrow_forward</span>
+                </button>
+              }
+            </div>
+          </div>
         } @else if (mainAssetTab() === 'bonds' && onlyBondsAssets().length > 0) {
           <h3 class="section-sub-heading">Fixed Deposits ({{ bankAndDepositAssets().length }})</h3>
         }

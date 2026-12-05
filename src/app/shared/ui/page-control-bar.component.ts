@@ -12,8 +12,11 @@ import {
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="pcb-bar" [class.is-compact]="compact()">
-      @if (title() || subtitle() || badge() !== null) {
-        <div class="pcb-left pcb-title-group">
+      <div
+        class="pcb-left"
+        [class.pcb-title-group]="!!(title() || subtitle() || (badge() !== null && badge() !== undefined && badge() !== ''))"
+        [class.pcb-segments-slot]="!(title() || subtitle() || (badge() !== null && badge() !== undefined && badge() !== ''))">
+        @if (title() || subtitle() || (badge() !== null && badge() !== undefined && badge() !== '')) {
           <div class="pcb-title-row">
             @if (title()) {
               <h1 class="pcb-title">{{ title() }}</h1>
@@ -28,13 +31,9 @@ import {
               <ng-content select="[bar-subtitle-meta]"></ng-content>
             </p>
           }
-          <ng-content select="[bar-left], [segments], [left]"></ng-content>
-        </div>
-      } @else {
-        <div class="pcb-left pcb-segments-slot">
-          <ng-content select="[bar-left], [segments], [left]"></ng-content>
-        </div>
-      }
+        }
+        <ng-content select="[bar-left], [segments], [left]"></ng-content>
+      </div>
 
       @if (showSearch()) {
         <div class="unified-search-wrap pcb-search">
