@@ -55,8 +55,6 @@ export class GoalsComponent {
     'Other',
   ];
 
-  selectedCategory = signal<string>('All');
-  selectedStatus = signal<'All' | 'In Progress' | 'Needs Boost' | 'Achieved'>('All');
   sortBy = signal<'priority' | 'progress' | 'targetDate' | 'targetAmount' | 'remaining'>('priority');
   searchQuery = signal<string>('');
   hideAmounts = signal<boolean>(false);
@@ -67,19 +65,7 @@ export class GoalsComponent {
 
   clearFilters() {
     this.searchQuery.set('');
-    this.selectedCategory.set('All');
-    this.selectedStatus.set('All');
   }
-
-  readonly statusCounts = computed(() => {
-    const all = this.goalService.goalsWithProgress();
-    return {
-      all: all.length,
-      inProgress: all.filter((g) => g.status === 'In Progress').length,
-      needsBoost: all.filter((g) => g.status === 'Needs Boost').length,
-      achieved: all.filter((g) => g.status === 'Achieved').length,
-    };
-  });
 
   readonly heroMainAmount = computed(() => {
     const amt = Math.round(this.goalService.summaryMetrics().totalAccumulatedAmount || 0);
@@ -173,18 +159,8 @@ export class GoalsComponent {
   // ── Filtered & Sorted Goals ──
   readonly filteredGoals = computed<GoalWithProgress[]>(() => {
     let list = this.goalService.goalsWithProgress();
-    const cat = this.selectedCategory();
-    const status = this.selectedStatus();
     const q = this.searchQuery().toLowerCase().trim();
     const sort = this.sortBy();
-
-    if (cat !== 'All') {
-      list = list.filter((g) => g.category === cat);
-    }
-
-    if (status !== 'All') {
-      list = list.filter((g) => g.status === status);
-    }
 
     if (q) {
       list = list.filter(

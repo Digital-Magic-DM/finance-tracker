@@ -44,72 +44,6 @@
     [hideAmounts]="hideAmounts()"
     (hideAmountsToggle)="toggleHideAmounts()" />
 
-  <!-- ── Unified Status & Category Filter Pills ── -->
-  <div class="goals-filters-strip">
-    <div class="unified-pill-group status-pills-group" role="tablist" aria-label="Filter by goal status">
-      <button
-        type="button"
-        class="unified-pill-btn"
-        [class.active]="selectedStatus() === 'All'"
-        (click)="selectedStatus.set('All')"
-        role="tab"
-        [attr.aria-selected]="selectedStatus() === 'All'">
-        <span>All</span>
-        <span class="tab-badge">{{ statusCounts().all }}</span>
-      </button>
-      <button
-        type="button"
-        class="unified-pill-btn"
-        [class.active]="selectedStatus() === 'In Progress'"
-        (click)="selectedStatus.set('In Progress')"
-        role="tab"
-        [attr.aria-selected]="selectedStatus() === 'In Progress'">
-        <span>In Progress</span>
-        <span class="tab-badge">{{ statusCounts().inProgress }}</span>
-      </button>
-      <button
-        type="button"
-        class="unified-pill-btn"
-        [class.active]="selectedStatus() === 'Needs Boost'"
-        (click)="selectedStatus.set('Needs Boost')"
-        role="tab"
-        [attr.aria-selected]="selectedStatus() === 'Needs Boost'">
-        <span>Needs Boost</span>
-        <span class="tab-badge">{{ statusCounts().needsBoost }}</span>
-      </button>
-      <button
-        type="button"
-        class="unified-pill-btn"
-        [class.active]="selectedStatus() === 'Achieved'"
-        (click)="selectedStatus.set('Achieved')"
-        role="tab"
-        [attr.aria-selected]="selectedStatus() === 'Achieved'">
-        <span>Achieved</span>
-        <span class="tab-badge">{{ statusCounts().achieved }}</span>
-      </button>
-    </div>
-
-    <div class="unified-pill-group is-chips category-chips-bar" aria-label="Filter by category">
-      <button
-        type="button"
-        class="unified-pill-btn is-chip"
-        [class.active]="selectedCategory() === 'All'"
-        (click)="selectedCategory.set('All')">
-        All Categories ({{ goalService.goals().length }})
-      </button>
-      @for (cat of categories; track cat) {
-        <button
-          type="button"
-          class="unified-pill-btn is-chip"
-          [class.active]="selectedCategory() === cat"
-          (click)="selectedCategory.set(cat)">
-          <span class="material-icons chip-icon">{{ GOAL_CONFIG[cat].icon }}</span>
-          <span>{{ GOAL_CONFIG[cat].label }}</span>
-        </button>
-      }
-    </div>
-  </div>
-
   <!-- ── Goals Grid ── -->
   @if (filteredGoals().length > 0) {
     <div class="goals-grid">
@@ -290,10 +224,10 @@
     <app-empty-state
       icon="flag"
       title="No Financial Goals Found"
-      [description]="(searchQuery() || selectedCategory() !== 'All' || selectedStatus() !== 'All') ? 'No goals match your active search or filter criteria.' : 'Give your savings a clear purpose. Create your first milestone and map your investments.'"
-      [actionText]="(searchQuery() || selectedCategory() !== 'All' || selectedStatus() !== 'All') ? 'Clear Filters' : 'Set Your First Goal'"
-      [actionIcon]="(searchQuery() || selectedCategory() !== 'All' || selectedStatus() !== 'All') ? 'filter_alt_off' : 'add'"
-      (action)="(searchQuery() || selectedCategory() !== 'All' || selectedStatus() !== 'All') ? clearFilters() : openAddModal()" />
+      [description]="searchQuery() ? 'No goals match your active search criteria.' : 'Give your savings a clear purpose. Create your first milestone and map your investments.'"
+      [actionText]="searchQuery() ? 'Clear Search' : 'Set Your First Goal'"
+      [actionIcon]="searchQuery() ? 'filter_alt_off' : 'add'"
+      (action)="searchQuery() ? clearFilters() : openAddModal()" />
   }
 </div>
 

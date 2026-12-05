@@ -40,32 +40,6 @@
   }
 }
 
-// ── Filters Strip (Status + Category Pills) ──────────────────────────
-.goals-filters-strip {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  width: 100%;
-  max-width: 100%;
-
-  .status-pills-group {
-    align-self: flex-start;
-
-    @media (max-width: 768px) {
-      width: 100%;
-      align-self: stretch;
-    }
-  }
-
-  .category-chips-bar {
-    width: 100%;
-
-    .chip-icon {
-      font-size: 15px;
-    }
-  }
-}
-
 // ── Responsive Goals Grid ────────────────────────────────────────────
 .goals-grid {
   display: grid;
