@@ -14,6 +14,8 @@
       .nav-arrow,
       .version,
       .sign-out-text,
+      .footer-btn-text,
+      .theme-toggle-pill,
       .toggle-footer-text,
       .nav-label,
       .dev-nav-pill {
@@ -49,7 +51,7 @@
       }
 
       .toggle-footer-btn,
-      .sign-out-btn {
+      .footer-btn {
         width: 42px;
         height: 42px;
         padding: 0;
@@ -59,7 +61,7 @@
 
       /* Sleek floating tooltip for collapsed items */
       .nav-item[data-tooltip],
-      .sign-out-btn[data-tooltip] {
+      .footer-btn[data-tooltip] {
         &:hover::after {
           content: attr(data-tooltip);
           position: absolute;
@@ -323,6 +325,77 @@
     .material-icons {
       font-size: 18px;
       flex-shrink: 0;
+    }
+
+    .footer-btn-text {
+      flex: 1;
+      text-align: left;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    &.install-app-btn {
+      color: var(--text-secondary);
+      border-color: var(--border-color);
+      background: var(--bg-card);
+
+      &:hover {
+        background: var(--bg-card-hover);
+        color: var(--text-primary);
+        border-color: var(--border-strong);
+      }
+    }
+
+    &.update-app-btn {
+      color: var(--accent-emerald-text);
+      background: var(--accent-emerald-soft);
+      border-color: rgba(0, 208, 156, 0.3);
+
+      &:hover {
+        background: var(--accent-emerald);
+        color: #042f24;
+      }
+    }
+
+    &.theme-toggle-btn {
+      color: var(--text-secondary);
+
+      &:hover {
+        background: var(--bg-card-hover);
+        color: var(--text-primary);
+        border-color: var(--border-color);
+      }
+
+      .theme-toggle-pill {
+        width: 32px;
+        height: 18px;
+        border-radius: 999px;
+        background: var(--border-strong);
+        padding: 2px;
+        display: inline-flex;
+        align-items: center;
+        transition: background var(--transition-fast);
+        flex-shrink: 0;
+
+        .theme-toggle-thumb {
+          width: 14px;
+          height: 14px;
+          border-radius: 50%;
+          background: var(--bg-card);
+          box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+          transition: transform var(--transition-fast);
+        }
+
+        &.on {
+          background: var(--accent-emerald);
+
+          .theme-toggle-thumb {
+            transform: translateX(14px);
+            background: #042f24;
+          }
+        }
+      }
     }
 
     &.sign-out-btn {

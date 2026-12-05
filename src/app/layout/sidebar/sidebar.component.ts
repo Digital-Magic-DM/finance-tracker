@@ -2,6 +2,7 @@ import { Component, inject, output, input, computed, ChangeDetectionStrategy } f
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
 import { PwaService } from '../../services/pwa.service';
+import { ThemeService } from '../../services/theme.service';
 import { SectionVisibilityService } from '../../services/section-visibility.service';
 import { AppSectionId } from '../../shared/utils/section-visibility.util';
 import { VERSION } from '../../../environments/version';
@@ -25,6 +26,7 @@ interface NavItem {
 export class SidebarComponent {
     private authService = inject(AuthService);
     public pwaService = inject(PwaService);
+    public themeService = inject(ThemeService);
     private sectionVisibility = inject(SectionVisibilityService);
     collapsed = input(false);
     closeSidebar = output<void>();

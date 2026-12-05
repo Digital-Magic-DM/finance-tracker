@@ -75,52 +75,6 @@
   }
 }
 
-/* Install App / Update App Pill Button */
-.install-pill-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-color);
-  background: var(--bg-card);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-  white-space: nowrap;
-
-  .material-icons {
-    font-size: 16px;
-  }
-
-  &:hover {
-    background: var(--bg-card-hover);
-    border-color: var(--border-strong);
-  }
-
-  &.update-pill {
-    border-color: rgba(0, 208, 156, 0.35);
-    color: var(--accent-emerald-text);
-    background: var(--accent-emerald-soft);
-
-    &:hover {
-      background: var(--accent-emerald);
-      color: #042f24;
-    }
-  }
-
-  @media (max-width: 520px) {
-    padding: 6px 9px;
-
-    .btn-text {
-      display: none;
-    }
-  }
-}
-
 .btn-icon {
   background: transparent;
   border: 1px solid var(--border-color);

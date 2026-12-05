@@ -43,19 +43,6 @@
 
   <!-- Right actions -->
   <div class="toolbar-actions">
-    <!-- Install App / Update Pill -->
-    @if (pwaService.updateAvailable()) {
-      <button type="button" class="install-pill-btn update-pill" (click)="pwaService.updateApp()" title="New version ready, click to reload">
-        <span class="material-icons">update</span>
-        <span class="btn-text">Update Ready</span>
-      </button>
-    } @else if (pwaService.canInstall()) {
-      <button type="button" class="install-pill-btn" (click)="pwaService.installApp()" title="Install FinTracker App">
-        <span class="material-icons">install_mobile</span>
-        <span class="btn-text">Install App</span>
-      </button>
-    }
-
     <!-- Notification Bell & Security Dropdown (Portaled & Clamped) -->
     <div class="notification-menu-container">
       <button
@@ -145,21 +132,6 @@
       <span class="material-icons" style="font-size: 20px;">auto_awesome</span>
     </button>
 
-    <!-- Theme toggle -->
-    <button
-      type="button"
-      class="btn-icon theme-btn"
-      id="theme-toggle"
-      (click)="themeService.toggle($event)"
-      [attr.aria-label]="themeService.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
-      [title]="themeService.isDark() ? 'Switch to light mode' : 'Switch to dark mode'">
-      @if (themeService.isDark()) {
-        <span class="material-icons" style="font-size: 20px;">dark_mode</span>
-      } @else {
-        <span class="material-icons" style="font-size: 20px;">light_mode</span>
-      }
-    </button>
-
     <!-- User avatar & dropdown (Portaled & Clamped) -->
     @if (authService.isLoggedIn()) {
       <div class="user-menu-container">
@@ -189,11 +161,6 @@
               <span class="text-muted text-sm">{{ authService.firebaseUser()?.email || '' }}</span>
             </div>
             <div class="dropdown-divider"></div>
-            @if (pwaService.canInstall()) {
-              <button type="button" class="dropdown-item" (click)="pwaService.installApp(); close()">
-                <span class="material-icons">install_mobile</span> Install App
-              </button>
-            }
             <a routerLink="/app/settings" class="dropdown-item" (click)="close()">
               <span class="material-icons">settings</span> Settings
             </a>

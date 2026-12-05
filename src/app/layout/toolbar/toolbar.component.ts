@@ -1,11 +1,9 @@
 import { Component, inject, output, ChangeDetectionStrategy } from '@angular/core';
 import { AuthService } from '../../services/auth.service';
-import { ThemeService } from '../../services/theme.service';
 import { Router, NavigationEnd, RouterLink } from '@angular/router';
 import { filter, map } from 'rxjs/operators';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { AiService } from '../../services/ai.service';
-import { PwaService } from '../../services/pwa.service';
 import { DeviceSessionService, DeviceSession } from '../../services/device-session.service';
 import { FloatingMenuTriggerDirective } from '../../shared/ui';
 
@@ -19,9 +17,7 @@ import { FloatingMenuTriggerDirective } from '../../shared/ui';
 })
 export class ToolbarComponent {
   authService = inject(AuthService);
-  themeService = inject(ThemeService);
   aiService = inject(AiService);
-  pwaService = inject(PwaService);
   deviceSessionService = inject(DeviceSessionService);
   private router = inject(Router);
 

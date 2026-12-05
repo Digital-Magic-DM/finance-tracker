@@ -37,13 +37,54 @@
 
   <!-- Footer -->
   <div class="sidebar-footer">
+    <!-- Install App / Update Ready -->
+    @if (pwaService.updateAvailable()) {
+      <button
+        type="button"
+        class="footer-btn update-app-btn"
+        (click)="pwaService.updateApp(); closeSidebar.emit()"
+        [attr.data-tooltip]="'Update Ready'"
+        [title]="collapsed() ? 'Update Ready' : 'New version ready, click to reload'">
+        <span class="material-icons">update</span>
+        <span class="footer-btn-text">Update Ready</span>
+      </button>
+    } @else if (pwaService.canInstall()) {
+      <button
+        type="button"
+        class="footer-btn install-app-btn"
+        (click)="pwaService.installApp(); closeSidebar.emit()"
+        [attr.data-tooltip]="'Install App'"
+        [title]="collapsed() ? 'Install App' : 'Install FinTracker App'">
+        <span class="material-icons">install_mobile</span>
+        <span class="footer-btn-text">Install App</span>
+      </button>
+    }
+
+    <!-- Dark Mode Toggle -->
     <button
+      type="button"
+      class="footer-btn theme-toggle-btn"
+      id="theme-toggle"
+      (click)="themeService.toggle($event)"
+      [attr.aria-label]="themeService.isDark() ? 'Switch to light mode' : 'Switch to dark mode'"
+      [attr.aria-pressed]="themeService.isDark()"
+      [attr.data-tooltip]="themeService.isDark() ? 'Light Mode' : 'Dark Mode'"
+      [title]="collapsed() ? (themeService.isDark() ? 'Switch to light mode' : 'Switch to dark mode') : ''">
+      <span class="material-icons">{{ themeService.isDark() ? 'dark_mode' : 'light_mode' }}</span>
+      <span class="footer-btn-text">Dark Mode</span>
+      <span class="theme-toggle-pill" [class.on]="themeService.isDark()" aria-hidden="true">
+        <span class="theme-toggle-thumb"></span>
+      </span>
+    </button>
+
+    <button
+      type="button"
       class="footer-btn sign-out-btn"
       (click)="signOut()"
       [attr.data-tooltip]="'Sign Out'"
       [title]="collapsed() ? 'Sign Out' : ''">
       <span class="material-icons">logout</span>
-      <span class="sign-out-text">Sign Out</span>
+      <span class="footer-btn-text sign-out-text">Sign Out</span>
     </button>
     <div class="version">v{{ appVersion }}</div>
   </div>
