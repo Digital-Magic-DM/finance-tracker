@@ -1,6 +1,6 @@
 import { spawn } from 'child_process';
 import { createFinTrackerMcpServer } from './dist/server.js';
-import { resolveUserId } from './dist/tools.js';
+import { resolveUserId, assertValidDocId } from './dist/tools.js';
 
 const PORT = 3199;
 const AUTH_TOKEN = 'test_token_xyz_123';
@@ -129,8 +129,15 @@ const serverProcess = spawn('node', ['dist/index.js'], {
 
 serverProcess.stderr.on('data', () => {});
 
-// Wait for server to start
-await new Promise((resolve) => setTimeout(resolve, 1500));
+// Wait for server to become ready on localhost:3199
+for (let attempt = 0; attempt < 30; attempt++) {
+  try {
+    const probe = await fetch(`http://localhost:${PORT}/health`);
+    if (probe.ok) break;
+  } catch {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
 
 try {
   // 1. Health check
@@ -233,6 +240,37 @@ try {
   const bodyReg = await resReg.json();
   assert(Boolean(bodyReg.client_id), 'Dynamic Registration returned a valid client_id');
   assert(bodyReg.client_id.startsWith('ft_client_'), 'Client ID follows ft_client_ prefix');
+
+  // 4. Reject untrusted redirect_uri on /oauth/authorize & /oauth/register
+  const resBadRedirect = await fetch(
+    `http://localhost:${PORT}/oauth/authorize?redirect_uri=${encodeURIComponent('https://attacker.example/cb')}`
+  );
+  assert(resBadRedirect.status === 400, 'GET /oauth/authorize rejects untrusted redirect_uri with 400');
+
+  const resJavascriptRedirect = await fetch(
+    `http://localhost:${PORT}/oauth/authorize?redirect_uri=${encodeURIComponent('javascript:alert(1)')}`
+  );
+  assert(resJavascriptRedirect.status === 400, 'GET /oauth/authorize rejects javascript: URI with 400');
+
+  // 5. Malformed request bodies / invalid URLs do not crash server
+  const resTextBody = await fetch(`http://localhost:${PORT}/oauth/token`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain' },
+    body: 'not json',
+  });
+  assert(resTextBody.status === 400, 'POST /oauth/token handles non-JSON body gracefully with 400');
+
+  // 6. Health endpoint stays responsive after malformed OAuth submissions
+  const resAfterCrashCheck = await fetch(`http://localhost:${PORT}/health`);
+  assert(resAfterCrashCheck.status === 200, 'Server remains alive after malformed OAuth requests');
+
+  // 7. Reject cross-tenant / path traversal doc IDs
+  try {
+    assertValidDocId('../../other/doc', 'Asset');
+    assert(false, 'Path traversal document ID must throw');
+  } catch (idErr) {
+    assert(idErr.message.includes('Invalid'), 'Path traversal document ID is rejected');
+  }
 
 } finally {
   serverProcess.kill('SIGTERM');

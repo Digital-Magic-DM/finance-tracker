@@ -5,6 +5,7 @@ import { Router } from '@angular/router';
 import { PinSecurityService } from '../../services/pin-security.service';
 import { BiometricService } from '../../services/biometric.service';
 import { AuthService } from '../../services/auth.service';
+import { DeviceSessionService } from '../../services/device-session.service';
 import { ThemeService } from '../../services/theme.service';
 import { Title } from '@angular/platform-browser';
 
@@ -19,6 +20,7 @@ export class SetupPinComponent {
     private pinSecurity = inject(PinSecurityService);
     public biometric = inject(BiometricService);
     private authService = inject(AuthService);
+    private deviceSession = inject(DeviceSessionService);
     private router = inject(Router);
     private title = inject(Title);
     public themeService = inject(ThemeService);
@@ -75,7 +77,8 @@ export class SetupPinComponent {
         }
     }
 
-    signOut() {
+    async signOut() {
+        await this.deviceSession.removeCurrentSession();
         this.authService.signOut().subscribe();
     }
 }

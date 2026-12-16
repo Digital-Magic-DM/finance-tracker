@@ -34,6 +34,9 @@ export class LoginComponent {
 
     loading = signal(false);
     error = signal('');
+    infoMessage = signal('');
+    needsVerification = signal(false);
+    verificationEmail = signal('');
     
     authMode: 'email' | 'google' = 'google';
     
@@ -43,12 +46,76 @@ export class LoginComponent {
     email = '';
     password = '';
 
+    ngOnInit() {
+        const current = this.authService.getCurrentUser();
+        const verifyParam = this.route.snapshot.queryParamMap.get('verify');
+        if (current && !this.authService.isEmailVerifiedUser(current)) {
+            this.needsVerification.set(true);
+            this.verificationEmail.set(current.email || '');
+            if (verifyParam === '1') {
+                this.infoMessage.set('Please verify your email address to access your portfolio.');
+            }
+        }
+    }
+
     setAuthMode(mode: 'email' | 'google') {
         this.authMode = mode;
         this.error.set('');
+        this.infoMessage.set('');
     }
 
     private pinSecurity = inject(PinSecurityService);
+
+    async resendVerification() {
+        this.error.set('');
+        this.infoMessage.set('');
+        this.loading.set(true);
+        try {
+            await new Promise<void>((resolve, reject) => {
+                this.authService.resendVerificationEmail().subscribe({ next: () => resolve(), error: reject });
+            });
+            this.infoMessage.set('Verification email sent! Check your inbox and spam folder.');
+        } catch (err: any) {
+            this.error.set(err?.code?.includes('too-many-requests')
+                ? 'Please wait a moment before requesting another verification email.'
+                : 'Could not resend verification email. Please try again.');
+        } finally {
+            this.loading.set(false);
+        }
+    }
+
+    async checkVerificationAndContinue() {
+        const user = this.authService.getCurrentUser();
+        if (!user) return;
+        this.loading.set(true);
+        this.error.set('');
+        try {
+            await user.reload();
+            if (!user.emailVerified) {
+                this.error.set('Your email is still unverified. Click the link sent to your inbox first.');
+                return;
+            }
+            this.needsVerification.set(false);
+            const hasPin = await this.pinSecurity.ensureLoaded(user.uid);
+            if (!hasPin) {
+                this.router.navigate(['/setup-pin']);
+                return;
+            }
+            const redirect = this.route.snapshot.queryParamMap.get('redirect') ||
+                this.route.snapshot.queryParamMap.get('returnUrl') ||
+                '/app/dashboard';
+            this.router.navigateByUrl(redirect);
+        } finally {
+            this.loading.set(false);
+        }
+    }
+
+    signOutUnverified() {
+        this.needsVerification.set(false);
+        this.infoMessage.set('');
+        this.error.set('');
+        this.authService.signOut().subscribe();
+    }
 
     submitEmailAuth() {
         if (!this.email || !this.password) {
@@ -63,6 +130,7 @@ export class LoginComponent {
 
         this.loading.set(true);
         this.error.set('');
+        this.infoMessage.set('');
 
         const authAction = this.isSignUp 
             ? this.authService.signUpWithEmail(this.email, this.password, this.name)
@@ -71,6 +139,13 @@ export class LoginComponent {
         authAction.subscribe({
             next: async () => {
                 const user = this.authService.getCurrentUser();
+                if (user && !this.authService.isEmailVerifiedUser(user)) {
+                    this.loading.set(false);
+                    this.needsVerification.set(true);
+                    this.verificationEmail.set(user.email || this.email);
+                    this.infoMessage.set('A verification link has been sent to your email. Please verify to continue.');
+                    return;
+                }
                 if (user) {
                     const hasPin = await this.pinSecurity.ensureLoaded(user.uid);
                     if (!hasPin) {

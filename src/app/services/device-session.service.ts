@@ -243,6 +243,9 @@ export class DeviceSessionService implements OnDestroy {
      * Registers the current session in Firestore and attaches real-time revocation sentinels
      */
     async registerAndLoadSessions(uid: string) {
+        if (!this.currentSessionId) {
+            this.currentSessionId = this.getOrCreateSessionId();
+        }
         this.isLoading.set(true);
         const baseInfo = this.parseDeviceInfo();
         const now = new Date().toISOString();
@@ -613,14 +616,15 @@ export class DeviceSessionService implements OnDestroy {
                 return;
             }
 
-            const batch = writeBatch(this.firestore);
-
-            for (const s of otherSessions) {
-                const ref = doc(this.firestore, `users/${uid}/sessions/${s.id}`);
-                batch.delete(ref);
+            const CHUNK_SIZE = 500;
+            for (let i = 0; i < otherSessions.length; i += CHUNK_SIZE) {
+                const batch = writeBatch(this.firestore);
+                for (const s of otherSessions.slice(i, i + CHUNK_SIZE)) {
+                    const ref = doc(this.firestore, `users/${uid}/sessions/${s.id}`);
+                    batch.delete(ref);
+                }
+                await batch.commit();
             }
-
-            await batch.commit();
 
             this.sessions.update((prev) => prev.filter((s) => s.isCurrent));
             this.snackbar.show('Signed out from all other devices.', 'success');

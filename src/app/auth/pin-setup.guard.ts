@@ -21,6 +21,11 @@ export const pinSetupGuard: CanActivateFn = async () => {
         return false;
     }
 
+    if (!authService.isEmailVerifiedUser(user)) {
+        router.navigate(['/login'], { queryParams: { verify: '1' } });
+        return false;
+    }
+
     const hasPin = await pinSecurity.ensureLoaded(user.uid);
     if (hasPin) {
         // PIN is already configured, redirect to dashboard

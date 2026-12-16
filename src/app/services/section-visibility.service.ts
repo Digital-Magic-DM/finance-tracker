@@ -76,10 +76,11 @@ export class SectionVisibilityService {
   }
 
   private readLocal(uid: string | null): SectionVisibilityMap {
+    if (!uid) {
+      return createDefaultVisibilityMap();
+    }
     try {
-      const raw =
-        localStorage.getItem(this.getStorageKey(uid)) ??
-        localStorage.getItem(STORAGE_KEY_PREFIX);
+      const raw = localStorage.getItem(this.getStorageKey(uid));
       if (raw) {
         return normalizeVisibilityMap(JSON.parse(raw));
       }
@@ -91,42 +92,40 @@ export class SectionVisibilityService {
 
   private persist(map: SectionVisibilityMap): void {
     const uid = this.auth.currentUser?.uid || null;
+    if (!uid) return;
     try {
       const serialized = JSON.stringify(map);
       localStorage.setItem(this.getStorageKey(uid), serialized);
-      localStorage.setItem(STORAGE_KEY_PREFIX, serialized);
     } catch {
       // Ignore storage quota errors
     }
 
-    if (uid) {
-      const prefRef = doc(this.firestore, `users/${uid}/settings/preferences`);
-      setDoc(
-        prefRef,
-        {
-          visibleSections: map,
-          updatedAt: new Date().toISOString(),
-        },
-        { merge: true }
-      ).catch((err) => {
-        console.warn('[SectionVisibility] Firestore sync notice:', err);
-      });
-    }
+    const prefRef = doc(this.firestore, `users/${uid}/settings/preferences`);
+    setDoc(
+      prefRef,
+      {
+        visibleSections: map,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true }
+    ).catch((err) => {
+      console.warn('[SectionVisibility] Firestore sync notice:', err);
+    });
   }
 
   private async loadFromFirestore(uid: string): Promise<void> {
     try {
       const prefRef = doc(this.firestore, `users/${uid}/settings/preferences`);
       const snap = await getDoc(prefRef);
+      // Guard against account switch mid-fetch
+      if (this.auth.currentUser?.uid !== uid) return;
       if (snap.exists()) {
         const data = snap.data();
         if (data?.['visibleSections']) {
           const normalized = normalizeVisibilityMap(data['visibleSections']);
           this._visibility.set(normalized);
           try {
-            const serialized = JSON.stringify(normalized);
-            localStorage.setItem(this.getStorageKey(uid), serialized);
-            localStorage.setItem(STORAGE_KEY_PREFIX, serialized);
+            localStorage.setItem(this.getStorageKey(uid), JSON.stringify(normalized));
           } catch {}
         }
       }

@@ -6,16 +6,24 @@
         <span class="material-icons lock-icon">lock</span>
       </div>
       <h2 class="pin-title">Security PIN Required</h2>
-      <p class="pin-subtitle">Enter your 4-digit PIN to access your financial data</p>
+      <p class="pin-subtitle">
+        {{ pinSecurity.hasKnownPinLength() ? 'Enter your ' + pinSecurity.pinLength() + '-digit PIN to access your financial data' : 'Enter your 4–6 digit PIN to access your financial data' }}
+      </p>
     </div>
 
     <!-- PIN Visual Dots -->
     <div class="pin-dots">
-      <div class="pin-dot" [class.filled]="enteredPin().length >= 1"></div>
-      <div class="pin-dot" [class.filled]="enteredPin().length >= 2"></div>
-      <div class="pin-dot" [class.filled]="enteredPin().length >= 3"></div>
-      <div class="pin-dot" [class.filled]="enteredPin().length >= 4"></div>
+      @for (slot of dotSlots(); track slot) {
+        <div class="pin-dot" [class.filled]="enteredPin().length >= slot"></div>
+      }
     </div>
+
+    @if (!pinSecurity.hasKnownPinLength() && enteredPin().length >= 4) {
+      <button type="button" class="biometric-quick-btn" (click)="verifyEnteredPin(enteredPin())" [disabled]="isVerifying()">
+        <span class="material-icons">lock_open</span>
+        <span>Unlock PIN</span>
+      </button>
+    }
 
     <!-- Quick Biometric Unlock Button (If enabled) -->
     @if (biometric.isAvailable() && biometric.isEnabled()) {

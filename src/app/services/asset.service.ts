@@ -15,8 +15,9 @@ import {
     writeBatch,
     deleteField,
 } from 'firebase/firestore';
-import { Auth } from '@angular/fire/auth';
-import { Observable } from 'rxjs';
+import { Auth, user } from '@angular/fire/auth';
+import { toObservable } from '@angular/core/rxjs-interop';
+import { combineLatest, Observable, of, switchMap } from 'rxjs';
 import { Asset } from '../models/finance.models';
 import { PinSecurityService } from './pin-security.service';
 
@@ -26,7 +27,7 @@ export class AssetService {
     private auth = inject(Auth);
     private injector = inject(Injector);
     private pinSecurity = inject(PinSecurityService, { optional: true });
-
+    private locked$ = this.pinSecurity ? toObservable(this.pinSecurity.isLocked) : of(false);
 
     private getCollectionRef() {
         if (this.pinSecurity?.isLocked()) return null;
@@ -36,16 +37,19 @@ export class AssetService {
     }
 
     getAssets(): Observable<Asset[]> {
-        return new Observable<Asset[]>(subscriber => {
-            runInInjectionContext(this.injector, () => {
-                const col = this.getCollectionRef();
-                if (!col) { subscriber.next([]); subscriber.complete(); return; }
-                const q = query(col, orderBy('name'));
-                const sub = (collectionData(q, { idField: 'id' }) as Observable<Asset[]>)
-                    .subscribe(subscriber);
-                return () => sub.unsubscribe();
-            });
-        });
+        return combineLatest([user(this.auth), this.locked$]).pipe(
+            switchMap(([currentUser, locked]) => {
+                if (!currentUser || locked) return of([]);
+                return new Observable<Asset[]>((subscriber) =>
+                    runInInjectionContext(this.injector, () => {
+                        const col = collection(this.firestore, `users/${currentUser.uid}/assets`);
+                        const q = query(col, orderBy('name'));
+                        const sub = (collectionData(q, { idField: 'id' }) as Observable<Asset[]>).subscribe(subscriber);
+                        return () => sub.unsubscribe();
+                    })
+                );
+            })
+        );
     }
 
     async addAsset(asset: Omit<Asset, 'id'>): Promise<void> {

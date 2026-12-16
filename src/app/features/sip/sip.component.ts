@@ -212,7 +212,7 @@ export class SipComponent implements OnInit {
   sipFormMandate = '';
   sipFormAmount = 5000;
   sipFormFrequency: SipFrequency = 'Monthly';
-  sipFormDay = 10;
+  readonly sipFormDay = signal<number>(10);
   sipFormStartDate = '';
   sipFormEndDate = '';
   sipFormAutoExecute = true;
@@ -376,11 +376,11 @@ export class SipComponent implements OnInit {
   readonly commonSipDays = [1, 5, 10, 12, 15, 20, 25, 28];
 
   // ── SIP Wealth Calculator State ──
-  calcMonthlyInvestment = 10000;
-  calcExpectedReturnPct = 12;
-  calcTenureYears = 10;
-  calcStepUpEnabled = true;
-  calcStepUpPct = 10;
+  readonly calcMonthlyInvestment = signal<number>(10000);
+  readonly calcExpectedReturnPct = signal<number>(12);
+  readonly calcTenureYears = signal<number>(10);
+  readonly calcStepUpEnabled = signal<boolean>(true);
+  readonly calcStepUpPct = signal<number>(10);
 
   ngOnInit() {
     this.sipFormStartDate = this.calendarService.formatDate(new Date());
@@ -502,9 +502,10 @@ export class SipComponent implements OnInit {
 
   // ── Live Preview of SIP Date in Add/Edit Modal ──
   readonly modalDateResolution = computed(() => {
-    const day = this.sipFormDay || 10;
+    const rawDay = Number(this.sipFormDay()) || 10;
+    const clampedDay = Math.min(28, Math.max(1, rawDay));
     const today = new Date();
-    const target = new Date(today.getFullYear(), today.getMonth(), Math.min(day, 28));
+    const target = new Date(today.getFullYear(), today.getMonth(), clampedDay);
     return this.calendarService.resolveTradingDay(target);
   });
 
@@ -552,11 +553,11 @@ export class SipComponent implements OnInit {
 
   // ── Calculator Projections ──
   readonly calculatorProjection = computed(() => {
-    const monthly = this.calcMonthlyInvestment || 10000;
-    const returnPct = this.calcExpectedReturnPct || 12;
-    const years = this.calcTenureYears || 10;
-    const stepUp = this.calcStepUpEnabled;
-    const stepUpPct = this.calcStepUpPct || 10;
+    const monthly = Number(this.calcMonthlyInvestment()) || 10000;
+    const returnPct = Number(this.calcExpectedReturnPct()) || 12;
+    const years = Number(this.calcTenureYears()) || 10;
+    const stepUp = this.calcStepUpEnabled();
+    const stepUpPct = Number(this.calcStepUpPct()) || 10;
 
     const r = returnPct / 12 / 100;
     const totalMonths = years * 12;
@@ -602,10 +603,10 @@ export class SipComponent implements OnInit {
   });
 
   readonly calculatorResults = computed(() => {
-    const baseP = this.calcMonthlyInvestment || 10000;
-    const r = (this.calcExpectedReturnPct || 12) / 100 / 12;
-    const n = (this.calcTenureYears || 10) * 12;
-    const stepUp = this.calcStepUpEnabled ? (this.calcStepUpPct || 10) / 100 : 0;
+    const baseP = Number(this.calcMonthlyInvestment()) || 10000;
+    const r = (Number(this.calcExpectedReturnPct()) || 12) / 100 / 12;
+    const n = (Number(this.calcTenureYears()) || 10) * 12;
+    const stepUp = this.calcStepUpEnabled() ? (Number(this.calcStepUpPct()) || 10) / 100 : 0;
 
     let totalInvested = 0;
     let futureValue = 0;
@@ -727,7 +728,7 @@ export class SipComponent implements OnInit {
     this.sipFormMandate = '';
     this.sipFormAmount = 5000;
     this.sipFormFrequency = 'Monthly';
-    this.sipFormDay = 10;
+    this.sipFormDay.set(10);
     this.sipFormStartDate = this.calendarService.formatDate(new Date());
     this.sipFormEndDate = '';
     this.sipFormAutoExecute = true;
@@ -760,7 +761,7 @@ export class SipComponent implements OnInit {
     this.sipFormMandate = sip.mandateAccount || '';
     this.sipFormAmount = sip.amount;
     this.sipFormFrequency = sip.frequency;
-    this.sipFormDay = sip.sipDay;
+    this.sipFormDay.set(sip.sipDay);
     this.sipFormStartDate = sip.startDate;
     this.sipFormEndDate = sip.endDate || '';
     this.sipFormAutoExecute = sip.autoExecute !== undefined ? sip.autoExecute : true;
@@ -802,12 +803,27 @@ export class SipComponent implements OnInit {
       return;
     }
 
+    const parsedDay = Number(this.sipFormDay());
+    if (!Number.isInteger(parsedDay) || parsedDay < 1 || parsedDay > 31) {
+      this.snackbar.show('Debit day must be between 1 and 31.', 'info');
+      return;
+    }
+
+    if (this.sipFormEndDate.trim() && this.sipFormStartDate && this.sipFormEndDate.trim() < this.sipFormStartDate) {
+      this.snackbar.show('End date cannot be earlier than start date.', 'info');
+      return;
+    }
+
     const linkedAsset = this.sipFormLinkedAssetId
       ? this.userAssets().find((a) => a.id === this.sipFormLinkedAssetId)
       : undefined;
 
     const selectedGoal = this.sipFormGoalId
       ? this.goalService.goals().find((g) => g.id === this.sipFormGoalId)
+      : undefined;
+
+    const existingSip = this.editingSipId()
+      ? this.sipService.sips().find((s) => s.id === this.editingSipId())
       : undefined;
 
     const sipData = {
@@ -822,10 +838,10 @@ export class SipComponent implements OnInit {
       mandateAccount: this.sipFormMandate.trim() || undefined,
       amount: Number(this.sipFormAmount),
       frequency: this.sipFormFrequency,
-      sipDay: Number(this.sipFormDay) || 10,
+      sipDay: parsedDay,
       startDate: this.sipFormStartDate || this.calendarService.formatDate(new Date()),
       endDate: this.sipFormEndDate.trim() || undefined,
-      status: 'Active' as const,
+      status: existingSip ? existingSip.status : ('Active' as const),
       autoExecute: this.sipFormAutoExecute,
       executionMode: 'External' as const,
       dataSource: this.sipFormDataSource,

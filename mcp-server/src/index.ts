@@ -11,24 +11,116 @@ import { getFirestoreDb, getFirebaseAuth } from './firebase.js';
 dotenv.config();
 
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 3000;
+
+const ALLOWED_CORS_ORIGINS = new Set<string>([
+  'https://dmfintracker.web.app',
+  'https://dmfintracker.firebaseapp.com',
+  'https://dm-finance-tracker.web.app',
+  'https://dm-finance-tracker.firebaseapp.com',
+  'https://claude.ai',
+  'https://claude.com',
+  'https://chatgpt.com',
+  ...(process.env.FINTRACKER_APP_URL ? [process.env.FINTRACKER_APP_URL] : []),
+  ...(process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS.split(',').map((o) => o.trim()).filter(Boolean)
+    : []),
+]);
+
+function isAllowedCorsOrigin(origin: string): boolean {
+  if (ALLOWED_CORS_ORIGINS.has(origin)) return true;
+  try {
+    const parsed = new URL(origin);
+    if (
+      parsed.protocol === 'http:' &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+    ) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function timingSafeEqualStr(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a).digest();
+  const hashB = crypto.createHash('sha256').update(b).digest();
+  return crypto.timingSafeEqual(hashA, hashB);
+}
+
+function safeDecodeURIComponent(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function createRateLimiter(options: { windowMs: number; max: number }) {
+  const hits = new Map<string, { count: number; resetAt: number }>();
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const now = Date.now();
+    if (hits.size > 5000) {
+      for (const [k, v] of hits) {
+        if (v.resetAt <= now) hits.delete(k);
+      }
+    }
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const current = hits.get(ip);
+    if (!current || current.resetAt <= now) {
+      hits.set(ip, { count: 1, resetAt: now + options.windowMs });
+      next();
+      return;
+    }
+    if (current.count >= options.max) {
+      res.status(429).json({
+        error: 'too_many_requests',
+        error_description: 'Rate limit exceeded. Please try again later.',
+      });
+      return;
+    }
+    current.count += 1;
+    next();
+  };
+}
+
+const oauthRateLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 60 });
+const mcpRateLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 180 });
 
 app.use(
   cors({
-    origin: true,
+    origin: (origin, callback) => {
+      if (!origin || isAllowedCorsOrigin(origin)) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
     credentials: true,
     exposedHeaders: ['WWW-Authenticate', 'Mcp-Session-Id', 'Content-Type', 'Authorization'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Mcp-Session-Id', 'Accept', 'X-Requested-With'],
   })
 );
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '512kb' }));
+app.use(express.urlencoded({ extended: true, limit: '256kb' }));
 
 export interface AuthenticatedUser {
   uid: string;
   email?: string;
   displayName?: string;
-  authType: 'personal_key' | 'firebase_id_token' | 'master_token';
+  authType: 'personal_key' | 'oauth_token' | 'firebase_id_token' | 'master_token';
 }
 
 declare global {
@@ -75,26 +167,78 @@ interface OAuthAccessToken {
   email?: string;
   displayName?: string;
   expiresAt: number;
+  createdAtMs: number;
+  revoked?: boolean;
 }
+
+interface OAuthRefreshToken {
+  uid: string;
+  email?: string;
+  displayName?: string;
+  clientId?: string;
+  expiresAt: number;
+  createdAtMs: number;
+  revoked?: boolean;
+}
+
+const MAX_OAUTH_CLIENTS = 1000;
+const MAX_OAUTH_CODES = 1000;
+const MAX_OAUTH_TOKENS = 5000;
 
 const oauthClients = new Map<string, OAuthClient>();
 const oauthAuthCodes = new Map<string, OAuthAuthCode>();
 const oauthAccessTokens = new Map<string, OAuthAccessToken>();
+const oauthRefreshTokens = new Map<string, OAuthRefreshToken>();
+
+function pruneMapBySize<K, V>(map: Map<K, V>, max: number, isExpired?: (val: V) => boolean): void {
+  if (isExpired) {
+    for (const [k, v] of map) {
+      if (isExpired(v)) map.delete(k);
+    }
+  }
+  while (map.size > max) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+}
+
+async function isUserMcpRevokedAfter(uid: string, tokenCreatedAtMs: number): Promise<boolean> {
+  try {
+    const db = getFirestoreDb();
+    const authDoc = await db.doc(`users/${uid}/security/mcp_auth`).get();
+    if (!authDoc.exists) return false;
+    const data = authDoc.data();
+    if (data?.status === 'revoked' && data?.revokedAt) {
+      const revokedMs = Date.parse(String(data.revokedAt));
+      if (!Number.isNaN(revokedMs) && revokedMs >= tokenCreatedAtMs) {
+        return true;
+      }
+    }
+  } catch {
+    // Ignore transient Firestore metadata lookup error
+  }
+  return false;
+}
 
 /**
  * Direct Token Verification Helper:
  * Validates personal AI keys (ft_mcp_...), OAuth tokens (ft_oauth_...), or master secret.
  */
 async function verifyTokenDirectly(providedToken: string): Promise<AuthenticatedUser | null> {
-  // 1. Check OAuth access token (ft_oauth_...)
-  if (providedToken.startsWith('ft_oauth_')) {
+  // 1. Check OAuth access token (ft_oauth_<64_hex>)
+  if (/^ft_oauth_[a-f0-9]{64}$/.test(providedToken)) {
     const cached = oauthAccessTokens.get(providedToken);
-    if (cached && cached.expiresAt > Date.now()) {
+    if (cached && !cached.revoked && cached.expiresAt > Date.now()) {
+      if (await isUserMcpRevokedAfter(cached.uid, cached.createdAtMs)) {
+        oauthAccessTokens.delete(providedToken);
+        return null;
+      }
       return {
         uid: cached.uid,
         email: cached.email,
         displayName: cached.displayName,
-        authType: 'personal_key',
+        authType: 'oauth_token',
       };
     }
 
@@ -103,18 +247,26 @@ async function verifyTokenDirectly(providedToken: string): Promise<Authenticated
       const tokenDoc = await db.doc(`system/mcp_oauth_tokens/tokens/${providedToken}`).get();
       if (tokenDoc.exists) {
         const data = tokenDoc.data();
-        if (data && data.expiresAt > Date.now()) {
+        const createdAtMs = typeof data?.createdAtMs === 'number'
+          ? data.createdAtMs
+          : (Date.parse(String(data?.createdAt || '')) || 0);
+        if (data && !data.revoked && data.expiresAt > Date.now()) {
+          if (await isUserMcpRevokedAfter(data.uid, createdAtMs)) {
+            return null;
+          }
+          pruneMapBySize(oauthAccessTokens, MAX_OAUTH_TOKENS, (v) => v.expiresAt < Date.now() || Boolean(v.revoked));
           oauthAccessTokens.set(providedToken, {
             uid: data.uid,
             email: data.email,
             displayName: data.displayName,
             expiresAt: data.expiresAt,
+            createdAtMs,
           });
           return {
             uid: data.uid,
             email: data.email,
             displayName: data.displayName,
-            authType: 'personal_key',
+            authType: 'oauth_token',
           };
         }
       }
@@ -134,7 +286,7 @@ async function verifyTokenDirectly(providedToken: string): Promise<Authenticated
 
         if (authDoc.exists) {
           const data = authDoc.data();
-          if (data && data.status === 'active' && data.token === providedToken) {
+          if (data && data.status === 'active' && typeof data.token === 'string' && timingSafeEqualStr(data.token, providedToken)) {
             authDoc.ref.update({ lastUsedAt: new Date().toISOString() }).catch(() => {});
             return {
               uid: userUid,
@@ -152,7 +304,7 @@ async function verifyTokenDirectly(providedToken: string): Promise<Authenticated
 
   // 3. Fallback: Master Admin Secret Token (FINTRACKER_AUTH_TOKEN)
   const masterToken = process.env.FINTRACKER_AUTH_TOKEN;
-  if (masterToken && providedToken === masterToken) {
+  if (masterToken && timingSafeEqualStr(providedToken, masterToken)) {
     const defaultUid = process.env.DEFAULT_USER_UID;
     if (!defaultUid) {
       console.warn('[MCP Auth] Master token rejected: DEFAULT_USER_UID must be explicitly set to bind admin sessions safely.');
@@ -213,7 +365,7 @@ async function authMiddleware(req: Request, res: Response, next: NextFunction): 
   if (providedToken.startsWith('ey') && providedToken.split('.').length === 3) {
     try {
       const auth = getFirebaseAuth();
-      const decoded = await auth.verifyIdToken(providedToken);
+      const decoded = await auth.verifyIdToken(providedToken, true);
       req.authenticatedUser = {
         uid: decoded.uid,
         email: decoded.email || undefined,
@@ -244,9 +396,72 @@ async function authMiddleware(req: Request, res: Response, next: NextFunction): 
 // ==========================================
 
 function getBaseUrl(req: Request): string {
-  const host = req.get('host') || 'finance-tracker-vczn.onrender.com';
-  const protocol = req.protocol === 'https' || req.get('x-forwarded-proto') === 'https' ? 'https' : 'http';
+  if (process.env.MCP_PUBLIC_URL) {
+    return process.env.MCP_PUBLIC_URL.replace(/\/+$/, '');
+  }
+  const rawHost = req.get('host') || 'finance-tracker-vczn.onrender.com';
+  const publicHost = process.env.PUBLIC_HOST;
+  const isTrustedHost =
+    /^(?:finance-tracker-vczn\.onrender\.com|localhost(?::\d+)?|127\.0\.0\.1(?::\d+)?)$/.test(rawHost) ||
+    (publicHost !== undefined && rawHost === publicHost);
+  const host = isTrustedHost ? rawHost : 'finance-tracker-vczn.onrender.com';
+  const isLocal = host.startsWith('localhost') || host.startsWith('127.0.0.1');
+  const protocol = !isLocal && (req.protocol === 'https' || req.get('x-forwarded-proto') === 'https') ? 'https' : 'http';
   return `${protocol}://${host}`;
+}
+
+const KNOWN_REDIRECT_ALLOWLIST = new Set<string>([
+  'https://claude.ai/api/mcp/auth_callback',
+  'https://claude.com/api/mcp/auth_callback',
+  'https://chatgpt.com/connector_platform_oauth_redirect',
+]);
+
+function isSafeRedirectScheme(uri: string): boolean {
+  try {
+    const parsed = new URL(uri);
+    if (parsed.protocol === 'https:') return true;
+    if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function validateRedirectUri(uri: string, clientId?: string): Promise<boolean> {
+  if (!uri || !isSafeRedirectScheme(uri)) return false;
+  if (KNOWN_REDIRECT_ALLOWLIST.has(uri)) return true;
+
+  try {
+    const parsed = new URL(uri);
+    if (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')) {
+      return true;
+    }
+  } catch {
+    return false;
+  }
+
+  if (clientId && /^ft_client_[a-f0-9]{32}$/.test(clientId)) {
+    let client = oauthClients.get(clientId);
+    if (!client) {
+      try {
+        const db = getFirestoreDb();
+        const docSnap = await db.doc(`system/mcp_oauth_tokens/clients/${clientId}`).get();
+        if (docSnap.exists) {
+          client = docSnap.data() as OAuthClient;
+          oauthClients.set(clientId, client);
+        }
+      } catch {
+        // ignore
+      }
+    }
+    if (client && Array.isArray(client.redirectUris) && client.redirectUris.includes(uri)) {
+      return true;
+    }
+  }
+
+  return false;
 }
 
 app.get(['/.well-known/oauth-authorization-server', '/.well-known/openid-configuration'], (req: Request, res: Response) => {
@@ -256,6 +471,7 @@ app.get(['/.well-known/oauth-authorization-server', '/.well-known/openid-configu
     authorization_endpoint: `${baseUrl}/oauth/authorize`,
     token_endpoint: `${baseUrl}/oauth/token`,
     registration_endpoint: `${baseUrl}/oauth/register`,
+    revocation_endpoint: `${baseUrl}/oauth/revoke`,
     response_types_supported: ['code'],
     grant_types_supported: ['authorization_code', 'refresh_token'],
     code_challenge_methods_supported: ['S256'],
@@ -278,102 +494,170 @@ app.get(['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-
  * Dynamic Client Registration (RFC 7591)
  * Claude dynamically registers itself with FinTracker upon connecting.
  */
-app.post(['/register', '/oauth/register'], async (req: Request, res: Response) => {
-  const { client_name, redirect_uris, grant_types, response_types } = req.body;
-  const clientId = 'ft_client_' + crypto.randomBytes(16).toString('hex');
-  const clientSecret = crypto.randomBytes(32).toString('hex');
-
-  const registeredUris = Array.isArray(redirect_uris) && redirect_uris.length > 0
-    ? redirect_uris
-    : ['https://claude.ai/api/mcp/auth_callback'];
-
-  const clientData = {
-    clientId,
-    clientSecret,
-    clientName: client_name || 'Claude Custom Connector',
-    redirectUris: registeredUris,
-  };
-
-  oauthClients.set(clientId, clientData);
-
+app.post(['/register', '/oauth/register'], oauthRateLimiter, async (req: Request, res: Response) => {
   try {
-    const db = getFirestoreDb();
-    await db.doc(`system/mcp_oauth_tokens/clients/${clientId}`).set({
-      ...clientData,
-      createdAt: new Date().toISOString(),
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const { client_name, redirect_uris, grant_types, response_types } = body;
+
+    let registeredUris: string[] = ['https://claude.ai/api/mcp/auth_callback'];
+    if (Array.isArray(redirect_uris) && redirect_uris.length > 0) {
+      const validUris = redirect_uris.filter((u): u is string => typeof u === 'string' && isSafeRedirectScheme(u));
+      if (validUris.length !== redirect_uris.length || validUris.length > 10) {
+        res.status(400).json({ error: 'invalid_redirect_uri', error_description: 'One or more redirect URIs are invalid or unsupported.' });
+        return;
+      }
+      registeredUris = validUris;
+    }
+
+    const clientId = 'ft_client_' + crypto.randomBytes(16).toString('hex');
+    const clientSecret = crypto.randomBytes(32).toString('hex');
+
+    const clientData: OAuthClient = {
+      clientId,
+      clientSecret,
+      clientName: typeof client_name === 'string' ? client_name.slice(0, 120) : 'Claude Custom Connector',
+      redirectUris: registeredUris,
+    };
+
+    pruneMapBySize(oauthClients, MAX_OAUTH_CLIENTS);
+    oauthClients.set(clientId, clientData);
+
+    try {
+      const db = getFirestoreDb();
+      await db.doc(`system/mcp_oauth_tokens/clients/${clientId}`).set({
+        ...clientData,
+        createdAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      console.warn('[OAuth] Could not persist client to Firestore:', err);
+    }
+
+    res.status(201).json({
+      client_id: clientId,
+      client_secret: clientSecret,
+      client_id_issued_at: Math.floor(Date.now() / 1000),
+      client_secret_expires_at: 0,
+      redirect_uris: registeredUris,
+      grant_types: Array.isArray(grant_types) ? grant_types : ['authorization_code', 'refresh_token'],
+      response_types: Array.isArray(response_types) ? response_types : ['code'],
+      token_endpoint_auth_method: 'none',
     });
   } catch (err) {
-    console.warn('[OAuth] Could not persist client to Firestore:', err);
+    console.error('[OAuth] Registration error:', err);
+    res.status(400).json({ error: 'invalid_client_metadata' });
   }
-
-  res.status(201).json({
-    client_id: clientId,
-    client_secret: clientSecret,
-    client_id_issued_at: Math.floor(Date.now() / 1000),
-    client_secret_expires_at: 0,
-    redirect_uris: registeredUris,
-    grant_types: grant_types || ['authorization_code', 'refresh_token'],
-    response_types: response_types || ['code'],
-    token_endpoint_auth_method: 'none',
-  });
 });
 
 /**
  * OAuth Authorization Consent Endpoint
- * Renders user consent page or auto-authorizes if key/token provided
+ * Redirects interactive browsers to FinTracker SSO Authorization Portal.
  */
-app.get(['/authorize', '/oauth/authorize'], async (req: Request, res: Response) => {
-  const clientId = (req.query.client_id as string) || '';
-  const redirectUri = (req.query.redirect_uri as string) || 'https://claude.ai/api/mcp/auth_callback';
-  const state = (req.query.state as string) || '';
-  const codeChallenge = (req.query.code_challenge as string) || '';
-  const codeChallengeMethod = (req.query.code_challenge_method as string) || '';
+app.get(['/authorize', '/oauth/authorize'], oauthRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const clientId = typeof req.query.client_id === 'string' ? req.query.client_id : '';
+    const redirectUri = typeof req.query.redirect_uri === 'string'
+      ? req.query.redirect_uri
+      : 'https://claude.ai/api/mcp/auth_callback';
+    const state = typeof req.query.state === 'string' ? req.query.state : '';
+    const codeChallenge = typeof req.query.code_challenge === 'string' ? req.query.code_challenge : '';
+    const codeChallengeMethod = typeof req.query.code_challenge_method === 'string'
+      ? req.query.code_challenge_method
+      : '';
 
-  // If token is already passed in query parameter (e.g. ?token=ft_mcp_...), authorize immediately!
-  const queryToken = (req.query.token as string)?.trim();
-  if (queryToken) {
-    const user = await verifyTokenDirectly(queryToken);
-    if (user) {
-      const code = 'ft_code_' + crypto.randomBytes(16).toString('hex');
-      oauthAuthCodes.set(code, {
-        clientId,
-        redirectUri,
-        codeChallenge,
-        codeChallengeMethod,
-        uid: user.uid,
-        email: user.email,
-        displayName: user.displayName,
-        expiresAt: Date.now() + 5 * 60 * 1000,
-      });
-
-      const target = new URL(redirectUri);
-      target.searchParams.set('code', code);
-      if (state) target.searchParams.set('state', state);
-      return res.redirect(target.toString());
+    const isRedirectValid = await validateRedirectUri(redirectUri, clientId);
+    if (!isRedirectValid) {
+      res.status(400).json({ error: 'invalid_request', error_description: 'Untrusted or invalid redirect_uri' });
+      return;
     }
+
+    const appBaseUrl = (process.env.FINTRACKER_APP_URL || 'https://dmfintracker.web.app').replace(/\/+$/, '');
+    const authUrl = new URL(`${appBaseUrl}/mcp-authorize`);
+    if (clientId) authUrl.searchParams.set('client_id', clientId);
+    authUrl.searchParams.set('redirect_uri', redirectUri);
+    if (state) authUrl.searchParams.set('state', state);
+    if (codeChallenge) authUrl.searchParams.set('code_challenge', codeChallenge);
+    if (codeChallengeMethod) authUrl.searchParams.set('code_challenge_method', codeChallengeMethod);
+    authUrl.searchParams.set('server', getBaseUrl(req));
+
+    return res.redirect(authUrl.toString());
+  } catch (err) {
+    console.error('[OAuth] Authorize GET error:', err);
+    return res.status(400).json({ error: 'invalid_request' });
   }
+});
 
-  // Redirect directly to the FinTracker Web App SSO Authorization Portal!
-  const appBaseUrl = process.env.FINTRACKER_APP_URL || 'https://dmfintracker.web.app';
-  const authUrl = new URL(`${appBaseUrl}/mcp-authorize`);
-  if (clientId) authUrl.searchParams.set('client_id', clientId);
-  if (redirectUri) authUrl.searchParams.set('redirect_uri', redirectUri);
-  if (state) authUrl.searchParams.set('state', state);
-  if (codeChallenge) authUrl.searchParams.set('code_challenge', codeChallenge);
-  if (codeChallengeMethod) authUrl.searchParams.set('code_challenge_method', codeChallengeMethod);
-  authUrl.searchParams.set('server', getBaseUrl(req));
+/**
+ * Authenticated SSO Authorization Exchange:
+ * Called by FinTracker Angular SSO portal with Firebase ID Token in Authorization header,
+ * avoiding leaking permanent MCP keys in URL query parameters.
+ */
+app.post('/oauth/authorize-exchange', oauthRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const authHeader = req.headers.authorization;
+    const idToken = authHeader?.startsWith('Bearer ') ? authHeader.substring(7).trim() : '';
+    if (!idToken) {
+      res.status(401).json({ error: 'unauthorized', error_description: 'Missing Firebase ID token' });
+      return;
+    }
 
-  return res.redirect(authUrl.toString());
+    const auth = getFirebaseAuth();
+    const decoded = await auth.verifyIdToken(idToken, true);
+
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const clientId = typeof body.client_id === 'string' ? body.client_id : '';
+    const redirectUri = typeof body.redirect_uri === 'string'
+      ? body.redirect_uri
+      : 'https://claude.ai/api/mcp/auth_callback';
+    const state = typeof body.state === 'string' ? body.state : '';
+    const codeChallenge = typeof body.code_challenge === 'string' ? body.code_challenge : '';
+    const codeChallengeMethod = typeof body.code_challenge_method === 'string' ? body.code_challenge_method : '';
+
+    if (!(await validateRedirectUri(redirectUri, clientId))) {
+      res.status(400).json({ error: 'invalid_request', error_description: 'Untrusted or invalid redirect_uri' });
+      return;
+    }
+
+    const code = 'ft_code_' + crypto.randomBytes(16).toString('hex');
+    pruneMapBySize(oauthAuthCodes, MAX_OAUTH_CODES, (c) => c.expiresAt < Date.now());
+    oauthAuthCodes.set(code, {
+      clientId,
+      redirectUri,
+      codeChallenge,
+      codeChallengeMethod,
+      uid: decoded.uid,
+      email: decoded.email || undefined,
+      displayName: (decoded as any).name || undefined,
+      expiresAt: Date.now() + 5 * 60 * 1000,
+    });
+
+    const target = new URL(redirectUri);
+    target.searchParams.set('code', code);
+    if (state) target.searchParams.set('state', state);
+
+    res.json({ redirectTo: target.toString() });
+  } catch (err) {
+    console.error('[OAuth] Authorize exchange error:', err);
+    res.status(401).json({ error: 'unauthorized', error_description: 'Invalid Firebase ID token' });
+  }
 });
 /**
  * Optional Manual Key Fallback (for CLI or headless environments)
  */
-app.get('/oauth/manual-authorize', async (req: Request, res: Response) => {
-  const clientId = (req.query.client_id as string) || '';
-  const redirectUri = (req.query.redirect_uri as string) || 'https://claude.ai/api/mcp/auth_callback';
-  const state = (req.query.state as string) || '';
-  const codeChallenge = (req.query.code_challenge as string) || '';
-  const codeChallengeMethod = (req.query.code_challenge_method as string) || '';
+app.get('/oauth/manual-authorize', oauthRateLimiter, async (req: Request, res: Response) => {
+  const clientId = typeof req.query.client_id === 'string' ? req.query.client_id : '';
+  const redirectUri = typeof req.query.redirect_uri === 'string'
+    ? req.query.redirect_uri
+    : 'https://claude.ai/api/mcp/auth_callback';
+  const state = typeof req.query.state === 'string' ? req.query.state : '';
+  const codeChallenge = typeof req.query.code_challenge === 'string' ? req.query.code_challenge : '';
+  const codeChallengeMethod = typeof req.query.code_challenge_method === 'string'
+    ? req.query.code_challenge_method
+    : '';
+
+  if (!(await validateRedirectUri(redirectUri, clientId))) {
+    res.status(400).send('Untrusted or invalid redirect_uri.');
+    return;
+  }
 
   res.send(`<!DOCTYPE html>
 <html lang="en">
@@ -460,11 +744,11 @@ app.get('/oauth/manual-authorize', async (req: Request, res: Response) => {
     <h1>Authorize Claude Connection</h1>
     <p>Connect Claude securely to your FinTracker account to query balances, log expenses, and analyze spending habits.</p>
     <form method="POST" action="/oauth/authorize-submit">
-      <input type="hidden" name="client_id" value="${encodeURIComponent(clientId)}">
-      <input type="hidden" name="redirect_uri" value="${encodeURIComponent(redirectUri)}">
-      <input type="hidden" name="state" value="${encodeURIComponent(state)}">
-      <input type="hidden" name="code_challenge" value="${encodeURIComponent(codeChallenge)}">
-      <input type="hidden" name="code_challenge_method" value="${encodeURIComponent(codeChallengeMethod)}">
+      <input type="hidden" name="client_id" value="${escapeHtmlAttr(encodeURIComponent(clientId))}">
+      <input type="hidden" name="redirect_uri" value="${escapeHtmlAttr(encodeURIComponent(redirectUri))}">
+      <input type="hidden" name="state" value="${escapeHtmlAttr(encodeURIComponent(state))}">
+      <input type="hidden" name="code_challenge" value="${escapeHtmlAttr(encodeURIComponent(codeChallenge))}">
+      <input type="hidden" name="code_challenge_method" value="${escapeHtmlAttr(encodeURIComponent(codeChallengeMethod))}">
       <label for="apiKey">Personal FinTracker AI Key</label>
       <input type="text" id="apiKey" name="apiKey" placeholder="ft_mcp_..." required autofocus>
       <button type="submit">Authorize & Connect</button>
@@ -480,91 +764,278 @@ app.get('/oauth/manual-authorize', async (req: Request, res: Response) => {
 /**
  * Handle Authorization Form Submission
  */
-app.post('/oauth/authorize-submit', async (req: Request, res: Response) => {
-  const apiKey = (req.body.apiKey as string)?.trim();
-  const clientId = decodeURIComponent(req.body.client_id || '');
-  const redirectUri = decodeURIComponent(req.body.redirect_uri || '');
-  const state = decodeURIComponent(req.body.state || '');
-  const codeChallenge = decodeURIComponent(req.body.code_challenge || '');
-  const codeChallengeMethod = decodeURIComponent(req.body.code_challenge_method || '');
+app.post('/oauth/authorize-submit', oauthRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const apiKey = typeof body.apiKey === 'string' ? body.apiKey.trim() : '';
+    const clientId = safeDecodeURIComponent(body.client_id);
+    const redirectUri = safeDecodeURIComponent(body.redirect_uri) || 'https://claude.ai/api/mcp/auth_callback';
+    const state = safeDecodeURIComponent(body.state);
+    const codeChallenge = safeDecodeURIComponent(body.code_challenge);
+    const codeChallengeMethod = safeDecodeURIComponent(body.code_challenge_method);
 
-  if (!apiKey) {
-    res.status(400).send('Missing API key. Please go back and enter your key.');
-    return;
+    if (!(await validateRedirectUri(redirectUri, clientId))) {
+      res.status(400).send('Invalid or untrusted redirect_uri.');
+      return;
+    }
+
+    if (!apiKey) {
+      res.status(400).send('Missing API key. Please go back and enter your key.');
+      return;
+    }
+
+    const user = await verifyTokenDirectly(apiKey);
+    if (!user) {
+      res.status(401).send(`
+        <!DOCTYPE html><html><body style="background:#0d1117;color:#fff;font-family:sans-serif;padding:32px;text-align:center;">
+          <h2 style="color:#ef4444;">Invalid AI Key</h2>
+          <p style="color:#8b949e;">The provided key does not exist or has been revoked.</p>
+          <a href="javascript:history.back()" style="color:#38bdf8;">Go back and try again</a>
+        </body></html>
+      `);
+      return;
+    }
+
+    const code = 'ft_code_' + crypto.randomBytes(16).toString('hex');
+    pruneMapBySize(oauthAuthCodes, MAX_OAUTH_CODES, (c) => c.expiresAt < Date.now());
+    oauthAuthCodes.set(code, {
+      clientId,
+      redirectUri,
+      codeChallenge,
+      codeChallengeMethod,
+      uid: user.uid,
+      email: user.email,
+      displayName: user.displayName,
+      expiresAt: Date.now() + 5 * 60 * 1000,
+    });
+
+    const target = new URL(redirectUri);
+    target.searchParams.set('code', code);
+    if (state) target.searchParams.set('state', state);
+    res.redirect(target.toString());
+  } catch (err) {
+    console.error('[OAuth] Authorize submit error:', err);
+    res.status(400).send('Invalid OAuth authorization submission.');
   }
-
-  const user = await verifyTokenDirectly(apiKey);
-  if (!user) {
-    res.status(401).send(`
-      <!DOCTYPE html><html><body style="background:#0d1117;color:#fff;font-family:sans-serif;padding:32px;text-align:center;">
-        <h2 style="color:#ef4444;">Invalid AI Key</h2>
-        <p style="color:#8b949e;">The provided key does not exist or has been revoked.</p>
-        <a href="javascript:history.back()" style="color:#38bdf8;">Go back and try again</a>
-      </body></html>
-    `);
-    return;
-  }
-
-  const code = 'ft_code_' + crypto.randomBytes(16).toString('hex');
-  oauthAuthCodes.set(code, {
-    clientId,
-    redirectUri,
-    codeChallenge,
-    codeChallengeMethod,
-    uid: user.uid,
-    email: user.email,
-    displayName: user.displayName,
-    expiresAt: Date.now() + 5 * 60 * 1000,
-  });
-
-  const target = new URL(redirectUri);
-  target.searchParams.set('code', code);
-  if (state) target.searchParams.set('state', state);
-  res.redirect(target.toString());
 });
 
 /**
- * Token Endpoint: Exchanges authorization code for an OAuth access token
+ * Token Endpoint: Exchanges authorization code (with PKCE S256 & client binding) or refresh_token for an OAuth access token
  */
-app.post(['/token', '/oauth/token'], async (req: Request, res: Response) => {
-  const { grant_type, code, redirect_uri, client_id, code_verifier } = req.body;
-  const authData = oauthAuthCodes.get(code);
-
-  if (!authData || authData.expiresAt < Date.now()) {
-    res.status(400).json({ error: 'invalid_grant', error_description: 'Invalid or expired authorization code' });
-    return;
-  }
-
-  oauthAuthCodes.delete(code);
-
-  const accessToken = 'ft_oauth_' + crypto.randomBytes(32).toString('hex');
-  const refreshToken = 'ft_refresh_' + crypto.randomBytes(32).toString('hex');
-
-  const tokenRecord = {
-    uid: authData.uid,
-    email: authData.email,
-    displayName: authData.displayName,
-    expiresAt: Date.now() + 30 * 86400 * 1000, // 30 days
-  };
-
-  oauthAccessTokens.set(accessToken, tokenRecord);
-
+app.post(['/token', '/oauth/token'], oauthRateLimiter, async (req: Request, res: Response) => {
   try {
-    const db = getFirestoreDb();
-    await db.doc(`system/mcp_oauth_tokens/tokens/${accessToken}`).set({
-      ...tokenRecord,
-      createdAt: new Date().toISOString(),
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const { grant_type, code, redirect_uri, client_id, client_secret, code_verifier, refresh_token } = body;
+
+    if (grant_type === 'refresh_token') {
+      const rt = typeof refresh_token === 'string' ? refresh_token.trim() : '';
+      if (!/^ft_refresh_[a-f0-9]{64}$/.test(rt)) {
+        res.status(400).json({ error: 'invalid_grant', error_description: 'Invalid refresh token format' });
+        return;
+      }
+
+      let storedRefresh = oauthRefreshTokens.get(rt);
+      if (!storedRefresh) {
+        try {
+          const db = getFirestoreDb();
+          const snap = await db.doc(`system/mcp_oauth_tokens/refresh/${rt}`).get();
+          if (snap.exists) storedRefresh = snap.data() as OAuthRefreshToken;
+        } catch {
+          // ignore
+        }
+      }
+
+      if (!storedRefresh || storedRefresh.revoked || storedRefresh.expiresAt < Date.now()) {
+        res.status(400).json({ error: 'invalid_grant', error_description: 'Invalid or expired refresh token' });
+        return;
+      }
+
+      if (storedRefresh.clientId && client_id && storedRefresh.clientId !== client_id) {
+        res.status(401).json({ error: 'invalid_client', error_description: 'Client mismatch' });
+        return;
+      }
+
+      if (await isUserMcpRevokedAfter(storedRefresh.uid, storedRefresh.createdAtMs)) {
+        oauthRefreshTokens.delete(rt);
+        res.status(400).json({ error: 'invalid_grant', error_description: 'Token revoked' });
+        return;
+      }
+
+      oauthRefreshTokens.delete(rt);
+
+      const nowMs = Date.now();
+      const newAccessToken = 'ft_oauth_' + crypto.randomBytes(32).toString('hex');
+      const newRefreshToken = 'ft_refresh_' + crypto.randomBytes(32).toString('hex');
+      const tokenRecord: OAuthAccessToken = {
+        uid: storedRefresh.uid,
+        email: storedRefresh.email,
+        displayName: storedRefresh.displayName,
+        expiresAt: nowMs + 30 * 86400 * 1000,
+        createdAtMs: nowMs,
+      };
+      const refreshRecord: OAuthRefreshToken = {
+        uid: storedRefresh.uid,
+        email: storedRefresh.email,
+        displayName: storedRefresh.displayName,
+        clientId: storedRefresh.clientId,
+        expiresAt: nowMs + 60 * 86400 * 1000,
+        createdAtMs: nowMs,
+      };
+
+      pruneMapBySize(oauthAccessTokens, MAX_OAUTH_TOKENS);
+      oauthAccessTokens.set(newAccessToken, tokenRecord);
+      oauthRefreshTokens.set(newRefreshToken, refreshRecord);
+
+      try {
+        const db = getFirestoreDb();
+        await Promise.all([
+          db.doc(`system/mcp_oauth_tokens/refresh/${rt}`).delete().catch(() => {}),
+          db.doc(`system/mcp_oauth_tokens/tokens/${newAccessToken}`).set({
+            ...tokenRecord,
+            createdAt: new Date(nowMs).toISOString(),
+          }),
+          db.doc(`system/mcp_oauth_tokens/refresh/${newRefreshToken}`).set({
+            ...refreshRecord,
+            createdAt: new Date(nowMs).toISOString(),
+          }),
+        ]);
+      } catch (err) {
+        console.warn('[OAuth] Could not rotate refresh token in Firestore:', err);
+      }
+
+      res.json({
+        access_token: newAccessToken,
+        token_type: 'Bearer',
+        expires_in: 2592000,
+        refresh_token: newRefreshToken,
+      });
+      return;
+    }
+
+    if (grant_type !== 'authorization_code') {
+      res.status(400).json({ error: 'unsupported_grant_type', error_description: 'Unsupported grant_type' });
+      return;
+    }
+
+    const authCode = typeof code === 'string' ? code.trim() : '';
+    const authData = authCode ? oauthAuthCodes.get(authCode) : undefined;
+    if (!authData || authData.expiresAt < Date.now()) {
+      if (authCode) oauthAuthCodes.delete(authCode);
+      res.status(400).json({ error: 'invalid_grant', error_description: 'Invalid or expired authorization code' });
+      return;
+    }
+
+    // Consume single-use code immediately before further checks
+    oauthAuthCodes.delete(authCode);
+
+    if (authData.clientId && client_id !== authData.clientId) {
+      res.status(401).json({ error: 'invalid_client', error_description: 'client_id mismatch' });
+      return;
+    }
+
+    if (authData.redirectUri && redirect_uri && redirect_uri !== authData.redirectUri) {
+      res.status(400).json({ error: 'invalid_grant', error_description: 'redirect_uri mismatch' });
+      return;
+    }
+
+    if (authData.codeChallenge) {
+      const verifier = typeof code_verifier === 'string' ? code_verifier : '';
+      if (!verifier) {
+        res.status(400).json({ error: 'invalid_grant', error_description: 'Missing PKCE code_verifier' });
+        return;
+      }
+      const method = (authData.codeChallengeMethod || 'S256').toUpperCase();
+      if (method !== 'S256') {
+        res.status(400).json({ error: 'invalid_grant', error_description: 'Unsupported code_challenge_method' });
+        return;
+      }
+      const expectedChallenge = crypto.createHash('sha256').update(verifier).digest('base64url');
+      if (!timingSafeEqualStr(expectedChallenge, authData.codeChallenge)) {
+        res.status(400).json({ error: 'invalid_grant', error_description: 'Invalid PKCE code_verifier' });
+        return;
+      }
+    }
+
+    if (client_id && client_secret) {
+      const client = oauthClients.get(String(client_id));
+      if (client && !timingSafeEqualStr(String(client_secret), client.clientSecret)) {
+        res.status(401).json({ error: 'invalid_client', error_description: 'Invalid client_secret' });
+        return;
+      }
+    }
+
+    const nowMs = Date.now();
+    const accessToken = 'ft_oauth_' + crypto.randomBytes(32).toString('hex');
+    const refreshToken = 'ft_refresh_' + crypto.randomBytes(32).toString('hex');
+
+    const tokenRecord: OAuthAccessToken = {
+      uid: authData.uid,
+      email: authData.email,
+      displayName: authData.displayName,
+      expiresAt: nowMs + 30 * 86400 * 1000, // 30 days
+      createdAtMs: nowMs,
+    };
+
+    const refreshRecord: OAuthRefreshToken = {
+      uid: authData.uid,
+      email: authData.email,
+      displayName: authData.displayName,
+      clientId: authData.clientId,
+      expiresAt: nowMs + 60 * 86400 * 1000,
+      createdAtMs: nowMs,
+    };
+
+    pruneMapBySize(oauthAccessTokens, MAX_OAUTH_TOKENS, (v) => v.expiresAt < Date.now() || Boolean(v.revoked));
+    oauthAccessTokens.set(accessToken, tokenRecord);
+    oauthRefreshTokens.set(refreshToken, refreshRecord);
+
+    try {
+      const db = getFirestoreDb();
+      await Promise.all([
+        db.doc(`system/mcp_oauth_tokens/tokens/${accessToken}`).set({
+          ...tokenRecord,
+          createdAt: new Date(nowMs).toISOString(),
+        }),
+        db.doc(`system/mcp_oauth_tokens/refresh/${refreshToken}`).set({
+          ...refreshRecord,
+          createdAt: new Date(nowMs).toISOString(),
+        }),
+      ]);
+    } catch (err) {
+      console.warn('[OAuth] Could not persist token to Firestore:', err);
+    }
+
+    res.json({
+      access_token: accessToken,
+      token_type: 'Bearer',
+      expires_in: 2592000,
+      refresh_token: refreshToken,
     });
   } catch (err) {
-    console.warn('[OAuth] Could not persist token to Firestore:', err);
+    console.error('[OAuth] Token endpoint error:', err);
+    res.status(400).json({ error: 'invalid_request' });
   }
+});
 
-  res.json({
-    access_token: accessToken,
-    token_type: 'Bearer',
-    expires_in: 2592000,
-    refresh_token: refreshToken,
-  });
+/**
+ * Token Revocation Endpoint (RFC 7009 style)
+ */
+app.post('/oauth/revoke', oauthRateLimiter, async (req: Request, res: Response) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const token = typeof body.token === 'string' ? body.token.trim() : '';
+    const db = getFirestoreDb();
+    if (/^ft_oauth_[a-f0-9]{64}$/.test(token)) {
+      oauthAccessTokens.delete(token);
+      await db.doc(`system/mcp_oauth_tokens/tokens/${token}`).delete().catch(() => {});
+    } else if (/^ft_refresh_[a-f0-9]{64}$/.test(token)) {
+      oauthRefreshTokens.delete(token);
+      await db.doc(`system/mcp_oauth_tokens/refresh/${token}`).delete().catch(() => {});
+    }
+    res.status(200).json({ revoked: true });
+  } catch {
+    res.status(200).json({ revoked: true });
+  }
 });
 
 /**
@@ -616,8 +1087,8 @@ app.all('/', (req: Request, res: Response, next: NextFunction) => {
       register: 'POST /oauth/register',
       authorize: 'GET /oauth/authorize',
       token: 'POST /oauth/token',
+      revoke: 'POST /oauth/revoke',
     },
-    activeSessions: activeTransports.size,
   });
 });
 
@@ -626,20 +1097,24 @@ app.get('/connect', (_req: Request, res: Response) => {
 });
 
 app.get('/health', (_req: Request, res: Response) => {
-  res.json({ status: 'ok', uptime: process.uptime(), activeSessions: activeTransports.size });
+  res.json({ status: 'ok', uptime: process.uptime() });
 });
 
 /**
  * Remote SSE & Streamable HTTP Endpoint:
  * Supports /, /sse, and /mcp paths for all AI clients (Gemini, Claude.ai, ChatGPT, Cursor, VS Code)
  */
-app.all(['/', '/sse', '/mcp'], authMiddleware, async (req: Request, res: Response) => {
+app.all(['/', '/sse', '/mcp'], mcpRateLimiter, authMiddleware, async (req: Request, res: Response) => {
   if (req.method === 'OPTIONS') {
     res.sendStatus(204);
     return;
   }
 
   const userUid = req.authenticatedUser?.uid;
+  if (!userUid) {
+    res.status(401).json({ jsonrpc: '2.0', error: { code: -32001, message: 'Unauthorized' }, id: null });
+    return;
+  }
   console.log(`[MCP] Request (${req.method}) on ${req.path} from authenticated user: ${userUid} (${req.authenticatedUser?.authType})`);
 
   // 1. Handle POST requests (Streamable HTTP or message routing)
@@ -661,6 +1136,14 @@ app.all(['/', '/sse', '/mcp'], authMiddleware, async (req: Request, res: Respons
 
     if (sessionId && activeTransports.has(sessionId)) {
       const session = activeTransports.get(sessionId)!;
+      if (session.uid !== userUid) {
+        res.status(403).json({
+          jsonrpc: '2.0',
+          error: { code: -32003, message: 'Forbidden: Session belongs to a different authenticated user' },
+          id: req.body?.id || null,
+        });
+        return;
+      }
       if (session.transport instanceof StreamableHTTPServerTransport) {
         await session.transport.handleRequest(req, res, req.body);
         return;
@@ -739,6 +1222,14 @@ app.all(['/', '/sse', '/mcp'], authMiddleware, async (req: Request, res: Respons
     const headerSessionId = req.headers['mcp-session-id'] as string;
     if (headerSessionId && activeTransports.has(headerSessionId)) {
       const session = activeTransports.get(headerSessionId)!;
+      if (session.uid !== userUid) {
+        res.status(403).json({
+          jsonrpc: '2.0',
+          error: { code: -32003, message: 'Forbidden: Session belongs to a different authenticated user' },
+          id: null,
+        });
+        return;
+      }
       if (session.transport instanceof StreamableHTTPServerTransport) {
         await session.transport.handleRequest(req, res);
         return;
@@ -778,6 +1269,14 @@ app.all(['/', '/sse', '/mcp'], authMiddleware, async (req: Request, res: Respons
   if (req.method === 'DELETE') {
     const headerSessionId = req.headers['mcp-session-id'] as string;
     const session = headerSessionId ? activeTransports.get(headerSessionId) : undefined;
+    if (session && session.uid !== userUid) {
+      res.status(403).json({
+        jsonrpc: '2.0',
+        error: { code: -32003, message: 'Forbidden: Session belongs to a different authenticated user' },
+        id: null,
+      });
+      return;
+    }
     if (session && session.transport instanceof StreamableHTTPServerTransport) {
       await session.transport.handleRequest(req, res);
       return;

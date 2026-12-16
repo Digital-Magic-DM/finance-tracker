@@ -53,8 +53,9 @@ export class ToolbarComponent {
     this.deviceSessionService.dismissBanner(sessionId);
   }
 
-  signOut() {
+  async signOut() {
     FloatingMenuTriggerDirective.closeAll();
+    await this.deviceSessionService.removeCurrentSession();
     this.authService.signOut().subscribe();
   }
 }

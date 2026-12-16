@@ -1,7 +1,8 @@
 import { Injectable, inject, signal, computed, effect } from '@angular/core';
 import { PinSecurityService } from './pin-security.service';
 import { Firestore } from '@angular/fire/firestore';
-import { Auth } from '@angular/fire/auth';
+import { Auth, user } from '@angular/fire/auth';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { collection, doc, setDoc, deleteDoc, getDocs, writeBatch, deleteField } from 'firebase/firestore';
 import {
   Sip,
@@ -29,6 +30,7 @@ export class SipService {
   private reconciliationService = inject(SipReconciliationService);
   private snackbar = inject(SnackbarService);
   private pinSecurity = inject(PinSecurityService, { optional: true });
+  private currentUser = this.auth ? toSignal(user(this.auth)) : signal(null);
 
   readonly sips = signal<Sip[]>([]);
   readonly loading = signal<boolean>(false);
@@ -37,18 +39,46 @@ export class SipService {
   readonly pendingReconciliationNotice = signal<{ count: number; sips: string[] } | null>(null);
 
   constructor() {
-    if (this.pinSecurity) {
-      effect(() => {
-        const locked = this.pinSecurity?.isLocked();
-        if (!locked) {
-          this.loadSips();
-        } else {
-          this.sips.set([]);
-        }
-      });
-    } else {
-      this.loadSips();
-    }
+    effect(() => {
+      const currentUser = this.currentUser();
+      const locked = this.pinSecurity?.isLocked();
+      if (currentUser && !locked) {
+        this.loadSips();
+      } else {
+        this.sips.set([]);
+      }
+    });
+  }
+
+  private getUidStorageKey(base: string, uid?: string | null): string | null {
+    const resolved = uid ?? this.auth?.currentUser?.uid;
+    return resolved ? `${base}_${resolved}` : null;
+  }
+
+  private saveLocalSips(list: Sip[], uid?: string | null): void {
+    const key = this.getUidStorageKey(STORAGE_KEY, uid);
+    if (!key) return;
+    try {
+      localStorage.setItem(key, JSON.stringify(list));
+    } catch {}
+  }
+
+  private saveLastSyncTime(nowStr: string, uid?: string | null): void {
+    const key = this.getUidStorageKey(LAST_SCHEDULE_SYNC_KEY, uid);
+    if (!key) return;
+    try {
+      localStorage.setItem(key, nowStr);
+    } catch {}
+  }
+
+  private loadLastSyncTime(): string {
+    try {
+      const key = this.getUidStorageKey(LAST_SCHEDULE_SYNC_KEY);
+      if (key) {
+        return localStorage.getItem(key) || new Date().toISOString();
+      }
+    } catch {}
+    return new Date().toISOString();
   }
 
   // ── Summary Metrics ──
@@ -283,9 +313,7 @@ export class SipService {
 
       const nowStr = new Date().toISOString();
       this.lastSyncTime.set(nowStr);
-      try {
-        localStorage.setItem(LAST_SCHEDULE_SYNC_KEY, nowStr);
-      } catch {}
+      this.saveLastSyncTime(nowStr);
 
       // Identify pending allotments awaiting reconciliation
       const pendingSips: string[] = [];
@@ -423,23 +451,24 @@ export class SipService {
     });
 
     this.sips.set(updatedList);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedList));
-    } catch {}
+    this.saveLocalSips(updatedList);
 
     const uid = this.auth?.currentUser?.uid;
     if (this.firestore && uid) {
       try {
-        const batch = writeBatch(this.firestore);
-        for (const item of updates) {
-          const ref = doc(this.firestore, `users/${uid}/sips/${item.id}`);
-          const payload: any = { updatedAt: now };
-          for (const [key, val] of Object.entries(item.changes)) {
-            payload[key] = (val === undefined || val === null || val === '') ? deleteField() : val;
+        const CHUNK_SIZE = 500;
+        for (let i = 0; i < updates.length; i += CHUNK_SIZE) {
+          const batch = writeBatch(this.firestore);
+          for (const item of updates.slice(i, i + CHUNK_SIZE)) {
+            const ref = doc(this.firestore, `users/${uid}/sips/${item.id}`);
+            const payload: any = { updatedAt: now };
+            for (const [key, val] of Object.entries(item.changes)) {
+              payload[key] = (val === undefined || val === null || val === '') ? deleteField() : val;
+            }
+            batch.update(ref, payload);
           }
-          batch.update(ref, payload);
+          await batch.commit();
         }
-        await batch.commit();
       } catch (e) {
         console.warn('[SipService] batchUpdateSips firestore error:', e);
       }
@@ -477,10 +506,7 @@ export class SipService {
   async deleteSip(id: string): Promise<void> {
     const list = this.sips().filter((s) => s.id !== id);
     this.sips.set(list);
-
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-    } catch {}
+    this.saveLocalSips(list);
 
     const uid = this.auth?.currentUser?.uid;
     if (this.firestore && uid) {
@@ -765,35 +791,16 @@ export class SipService {
   // ── Persistence ──
 
   async loadSips() {
-    if (this.pinSecurity?.isLocked()) { this.sips.set([]); return; }
+    const uid = this.auth?.currentUser?.uid;
+    if (!uid || this.pinSecurity?.isLocked()) {
+      this.sips.set([]);
+      return;
+    }
+    this.lastSyncTime.set(this.loadLastSyncTime());
     this.loading.set(true);
     let loaded: Sip[] = [];
+    const uidKey = this.getUidStorageKey(STORAGE_KEY, uid);
 
-    // LocalStorage first
-    try {
-      const cached = localStorage.getItem(STORAGE_KEY);
-      if (cached) {
-        loaded = JSON.parse(cached);
-      }
-    } catch {}
-
-    // Firestore if authenticated
-    const uid = this.auth?.currentUser?.uid;
-    if (this.firestore && uid) {
-      try {
-        const snap = await getDocs(collection(this.firestore, `users/${uid}/sips`));
-        if (!snap.empty) {
-          loaded = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as Sip));
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
-          } catch {}
-        }
-      } catch (e) {
-        console.warn('[SipService] Could not load from Firestore, using local cache:', e);
-      }
-    }
-
-    // Purge any legacy dummy / sample SIPs from remote and local storage
     if (this.firestore && uid) {
       try {
         const snap = await getDocs(collection(this.firestore, `users/${uid}/sips`));
@@ -802,18 +809,28 @@ export class SipService {
             (d) => d.id.startsWith('sip_sample_') || d.id.includes('sample')
           );
           sampleDocs.forEach((d) => deleteDoc(d.ref).catch(() => {}));
+          loaded = snap.docs
+            .filter((d) => !d.id.startsWith('sip_sample_') && !d.id.includes('sample'))
+            .map((d) => ({ id: d.id, ...(d.data() as any) } as Sip));
+        } else {
+          loaded = [];
         }
-      } catch {}
+      } catch (e) {
+        console.warn('[SipService] Could not load from Firestore, falling back to uid cache:', e);
+        if (uidKey) {
+          try {
+            const cached = localStorage.getItem(uidKey);
+            if (cached) loaded = JSON.parse(cached);
+          } catch {}
+        }
+      }
     }
 
     loaded = (loaded || []).filter(
       (s) => s && s.id && !s.id.startsWith('sip_sample_') && !s.id.includes('sample')
     );
 
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
-    } catch {}
-
+    this.saveLocalSips(loaded, uid);
     this.sips.set(loaded);
     if (loaded.length > 0) {
       // Auto-sync future schedules idempotently
@@ -825,10 +842,7 @@ export class SipService {
 
   async saveSips(newList: Sip[]): Promise<void> {
     this.sips.set(newList);
-
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(newList));
-    } catch {}
+    this.saveLocalSips(newList);
 
     const uid = this.auth?.currentUser?.uid;
     if (this.firestore && uid) {
@@ -840,16 +854,6 @@ export class SipService {
       } catch (e) {
         console.warn('[SipService] Could not batch save to Firestore:', e);
       }
-    }
-  }
-
-
-
-  private loadLastSyncTime(): string {
-    try {
-      return localStorage.getItem(LAST_SCHEDULE_SYNC_KEY) || new Date().toISOString();
-    } catch {
-      return new Date().toISOString();
     }
   }
 }

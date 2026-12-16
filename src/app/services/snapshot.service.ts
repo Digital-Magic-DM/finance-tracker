@@ -6,8 +6,10 @@ import {
     orderBy,
 } from '@angular/fire/firestore';
 import { doc, setDoc, collection } from 'firebase/firestore';
-import { Auth } from '@angular/fire/auth';
-import { Observable } from 'rxjs';
+import { Auth, user } from '@angular/fire/auth';
+import { toObservable } from '@angular/core/rxjs-interop';
+import { combineLatest, Observable, of, switchMap } from 'rxjs';
+import { PinSecurityService } from './pin-security.service';
 import { PortfolioSnapshot, Asset, AssetType, NetWorthPoint } from '../models/finance.models';
 import { PriceService } from './price.service';
 import { GoogleFinanceService } from './google-finance.service';
@@ -22,6 +24,8 @@ export class SnapshotService {
     private priceService = inject(PriceService);
     private googleFinance = inject(GoogleFinanceService);
     private emiService = inject(EmiService);
+    private pinSecurity = inject(PinSecurityService, { optional: true });
+    private locked$ = this.pinSecurity ? toObservable(this.pinSecurity.isLocked) : of(false);
 
     async saveSnapshot(assets: Asset[]): Promise<void> {
         const uid = this.auth.currentUser?.uid;
@@ -58,17 +62,19 @@ export class SnapshotService {
     }
 
     getSnapshots(): Observable<PortfolioSnapshot[]> {
-        return new Observable<PortfolioSnapshot[]>(subscriber => {
-            runInInjectionContext(this.injector, () => {
-                const uid = this.auth.currentUser?.uid;
-                if (!uid) { subscriber.next([]); subscriber.complete(); return; }
-                const col = collection(this.firestore, `users/${uid}/snapshots`);
-                const q = query(col, orderBy('date', 'asc'));
-                const sub = (collectionData(q, { idField: 'id' }) as Observable<PortfolioSnapshot[]>)
-                    .subscribe(subscriber);
-                return () => sub.unsubscribe();
-            });
-        });
+        return combineLatest([user(this.auth), this.locked$]).pipe(
+            switchMap(([currentUser, locked]) => {
+                if (!currentUser || locked) return of([]);
+                return new Observable<PortfolioSnapshot[]>((subscriber) =>
+                    runInInjectionContext(this.injector, () => {
+                        const col = collection(this.firestore, `users/${currentUser.uid}/snapshots`);
+                        const q = query(col, orderBy('date', 'asc'));
+                        const sub = (collectionData(q, { idField: 'id' }) as Observable<PortfolioSnapshot[]>).subscribe(subscriber);
+                        return () => sub.unsubscribe();
+                    })
+                );
+            })
+        );
     }
 
     buildNetWorthPoints(snapshots: PortfolioSnapshot[], assets: Asset[] = []): NetWorthPoint[] {

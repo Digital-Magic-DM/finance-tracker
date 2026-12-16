@@ -1,4 +1,5 @@
-import { Injectable, inject, computed, signal } from '@angular/core';
+import { Injectable, inject, computed, effect, signal } from '@angular/core';
+import { Auth, user } from '@angular/fire/auth';
 import { AssetService } from './asset.service';
 import { TransactionService } from './transaction.service';
 import { PriceService } from './price.service';
@@ -8,19 +9,35 @@ import { toSignal } from '@angular/core/rxjs-interop';
 
 @Injectable({ providedIn: 'root' })
 export class AnalyticsBuilderService {
+    private auth = inject(Auth, { optional: true });
     private assetService = inject(AssetService);
     private txService = inject(TransactionService);
     private priceService = inject(PriceService);
     private googleFinance = inject(GoogleFinanceService);
+    private currentUser = this.auth ? toSignal(user(this.auth)) : signal(null);
 
     assets = toSignal(this.assetService.getAssets(), { initialValue: [] });
     transactions = toSignal(this.txService.getTransactions(), { initialValue: [] });
 
-    savedConfigs = signal<CustomChartConfig[]>(this.loadConfigs());
+    savedConfigs = signal<CustomChartConfig[]>([]);
+
+    constructor() {
+        effect(() => {
+            this.currentUser();
+            this.savedConfigs.set(this.loadConfigs());
+        });
+    }
+
+    private getStorageKey(): string | null {
+        const uid = this.auth?.currentUser?.uid;
+        return uid ? `custom_analytics_configs_${uid}` : null;
+    }
 
     private loadConfigs(): CustomChartConfig[] {
         try {
-            const stored = localStorage.getItem('custom_analytics_configs');
+            const key = this.getStorageKey();
+            if (!key) return [];
+            const stored = localStorage.getItem(key);
             return stored ? JSON.parse(stored) : [];
         } catch {
             return [];
@@ -28,7 +45,12 @@ export class AnalyticsBuilderService {
     }
 
     private saveToStorage(configs: CustomChartConfig[]) {
-        localStorage.setItem('custom_analytics_configs', JSON.stringify(configs));
+        try {
+            const key = this.getStorageKey();
+            if (key) {
+                localStorage.setItem(key, JSON.stringify(configs));
+            }
+        } catch {}
     }
 
     saveConfig(config: CustomChartConfig) {

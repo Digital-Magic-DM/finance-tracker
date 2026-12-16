@@ -429,21 +429,26 @@ export class DashboardComponent implements OnInit {
     );
 
     monthlySpendingTrend = computed(() => {
-        const map: Record<string, number> = {};
+        const map = new Map<string, { label: string; amount: number }>();
         for (const tx of this.transactions()) {
             if (tx.type === TransactionType.Expense || tx.type === TransactionType.Buy) {
                 const d = this.formatDate(tx.date);
                 if (isNaN(d.getTime())) continue;
-                const key = d.toLocaleString('default', { month: 'short', year: '2-digit' });
-                map[key] = (map[key] || 0) + tx.amount;
+                const sortKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+                const label = d.toLocaleString('en-IN', { month: 'short', year: '2-digit' });
+                const prev = map.get(sortKey);
+                map.set(sortKey, {
+                    label,
+                    amount: (prev?.amount || 0) + (Number(tx.amount) || 0),
+                });
             }
         }
 
-        // Return last 4 months for dashboard
-        return Object.entries(map)
-            .map(([month, amount]) => ({ month, amount }))
-            .reverse()
-            .slice(0, 4);
+        // Sort chronologically ascending, then take the latest 4 months
+        return Array.from(map.entries())
+            .sort(([a], [b]) => a.localeCompare(b))
+            .slice(-4)
+            .map(([, val]) => ({ month: val.label, amount: val.amount }));
     });
 
     monthlySpendingMax = computed(() => {

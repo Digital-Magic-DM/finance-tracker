@@ -1,7 +1,8 @@
 import { Injectable, inject, signal, computed, effect } from '@angular/core';
 import { PinSecurityService } from './pin-security.service';
-import { Firestore } from '@angular/fire/firestore';
-import { Auth } from '@angular/fire/auth';
+import { Firestore, writeBatch } from '@angular/fire/firestore';
+import { Auth, user } from '@angular/fire/auth';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { collection, doc, setDoc, deleteDoc, getDocs } from 'firebase/firestore';
 import {
   Loan,
@@ -24,23 +25,22 @@ export class EmiService {
   private firestore = inject(Firestore, { optional: true });
   private auth = inject(Auth, { optional: true });
   private pinSecurity = inject(PinSecurityService, { optional: true });
+  private currentUser = this.auth ? toSignal(user(this.auth)) : signal(null);
 
   readonly loans = signal<Loan[]>([]);
   readonly loading = signal<boolean>(false);
 
   constructor() {
-    if (this.pinSecurity) {
-      effect(() => {
-        const locked = this.pinSecurity?.isLocked();
-        if (!locked) {
-          this.loadLoans();
-        } else {
-          this.loans.set([]);
-        }
-      });
-    } else {
-      this.loadLoans();
-    }
+    effect(() => {
+      const currentUser = this.currentUser();
+      const locked = this.pinSecurity?.isLocked();
+      if (currentUser && !locked) {
+        this.loadLoans();
+      } else {
+        this.loans.set([]);
+        this.monthlyIncome.set(0);
+      }
+    });
   }
 
   // ── Summary Metrics ──
@@ -127,14 +127,21 @@ export class EmiService {
     };
   });
 
-  // ── Monthly Net Income & FOIR (Debt-To-Income) ──
-  readonly monthlyIncome = signal<number>(this.loadMonthlyIncome());
+  private getStorageKey(base: string, uid?: string | null): string | null {
+    const resolvedUid = uid ?? this.auth?.currentUser?.uid;
+    return resolvedUid ? `${base}_${resolvedUid}` : null;
+  }
+
+  readonly monthlyIncome = signal<number>(0);
 
   private loadMonthlyIncome(): number {
     try {
-      const isSet = localStorage.getItem('finance_tracker_user_income_set');
+      const flagKey = this.getStorageKey('finance_tracker_user_income_set');
+      const valKey = this.getStorageKey('finance_tracker_user_monthly_income');
+      if (!flagKey || !valKey) return 0;
+      const isSet = localStorage.getItem(flagKey);
       if (isSet === 'true') {
-        const saved = localStorage.getItem('finance_tracker_user_monthly_income');
+        const saved = localStorage.getItem(valKey);
         if (saved) {
           const n = parseFloat(saved);
           if (!isNaN(n) && n > 0) return n;
@@ -151,16 +158,22 @@ export class EmiService {
     }
     this.monthlyIncome.set(income);
     try {
-      localStorage.setItem('finance_tracker_user_income_set', 'true');
-      localStorage.setItem('finance_tracker_user_monthly_income', income.toString());
+      const flagKey = this.getStorageKey('finance_tracker_user_income_set');
+      const valKey = this.getStorageKey('finance_tracker_user_monthly_income');
+      if (flagKey && valKey) {
+        localStorage.setItem(flagKey, 'true');
+        localStorage.setItem(valKey, income.toString());
+      }
     } catch {}
   }
 
   clearMonthlyIncome() {
     this.monthlyIncome.set(0);
     try {
-      localStorage.removeItem('finance_tracker_user_income_set');
-      localStorage.removeItem('finance_tracker_user_monthly_income');
+      const flagKey = this.getStorageKey('finance_tracker_user_income_set');
+      const valKey = this.getStorageKey('finance_tracker_user_monthly_income');
+      if (flagKey) localStorage.removeItem(flagKey);
+      if (valKey) localStorage.removeItem(valKey);
     } catch {}
   }
 
@@ -214,7 +227,8 @@ export class EmiService {
 
   private loadTaxRegime(): TaxRegime {
     try {
-      const saved = localStorage.getItem('finance_tracker_tax_regime');
+      const key = this.getStorageKey('finance_tracker_tax_regime');
+      const saved = key ? localStorage.getItem(key) : null;
       if (saved === 'new' || saved === 'old') return saved;
     } catch {}
     return 'old'; // Default to old regime to showcase available deductions
@@ -223,13 +237,15 @@ export class EmiService {
   setTaxRegime(regime: TaxRegime): void {
     this.taxRegime.set(regime);
     try {
-      localStorage.setItem('finance_tracker_tax_regime', regime);
+      const key = this.getStorageKey('finance_tracker_tax_regime');
+      if (key) localStorage.setItem(key, regime);
     } catch {}
   }
 
   private loadTaxSlabRate(): number {
     try {
-      const saved = localStorage.getItem('finance_tracker_tax_slab_rate');
+      const key = this.getStorageKey('finance_tracker_tax_slab_rate');
+      const saved = key ? localStorage.getItem(key) : null;
       if (saved) {
         const n = parseFloat(saved);
         if (!isNaN(n) && (n === 0.1 || n === 0.2 || n === 0.3)) return n;
@@ -241,7 +257,8 @@ export class EmiService {
   setTaxSlabRate(rate: number): void {
     this.taxSlabRate.set(rate);
     try {
-      localStorage.setItem('finance_tracker_tax_slab_rate', rate.toString());
+      const key = this.getStorageKey('finance_tracker_tax_slab_rate');
+      if (key) localStorage.setItem(key, rate.toString());
     } catch {}
   }
 
@@ -528,7 +545,7 @@ export class EmiService {
     };
 
     const updated = [newLoan, ...this.loans()];
-    this.saveLoans(updated);
+    await this.saveLoans(updated);
     return newLoan;
   }
 
@@ -558,7 +575,7 @@ export class EmiService {
 
     const newList = [...list];
     newList[idx] = updatedLoan;
-    this.saveLoans(newList);
+    await this.saveLoans(newList);
   }
 
   async deleteLoan(id: string): Promise<void> {
@@ -642,51 +659,54 @@ export class EmiService {
 
   // ── Persistence & Data Loading ──
   private async loadLoans() {
-    if (this.pinSecurity?.isLocked()) { this.loans.set([]); return; }
+    const uid = this.auth?.currentUser?.uid;
+    if (!uid || this.pinSecurity?.isLocked()) {
+      this.loans.set([]);
+      this.monthlyIncome.set(0);
+      return;
+    }
+    this.monthlyIncome.set(this.loadMonthlyIncome());
     this.loading.set(true);
-    try {
-      // 1. Try LocalStorage for immediate instant render
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed: Loan[] = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          const cleaned = parsed.filter(
-            (l) => l && l.id && !l.id.startsWith('loan_sample_') && !l.id.includes('sample')
-          );
-          this.loans.set(cleaned);
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
-          } catch {}
-          this.loading.set(false);
-        }
-      }
+    const uidStorageKey = this.getStorageKey(STORAGE_KEY, uid);
 
-      // 2. If authenticated, fetch and merge with Firestore
-      const uid = this.auth?.currentUser?.uid;
+    try {
       if (uid && this.firestore) {
         try {
           const col = collection(this.firestore, `users/${uid}/loans`);
           const snap = await getDocs(col);
-          if (!snap.empty) {
-            const sampleDocs = snap.docs.filter(
-              (d) => d.id.startsWith('loan_sample_') || d.id.includes('sample')
-            );
-            sampleDocs.forEach((d) => deleteDoc(d.ref).catch(() => {}));
+          const sampleDocs = snap.docs.filter(
+            (d) => d.id.startsWith('loan_sample_') || d.id.includes('sample')
+          );
+          sampleDocs.forEach((d) => deleteDoc(d.ref).catch(() => {}));
 
-            const remoteLoans: Loan[] = [];
-            snap.forEach((d) => {
-              if (!d.id.startsWith('loan_sample_') && !d.id.includes('sample')) {
-                remoteLoans.push({ id: d.id, ...(d.data() as any) });
-              }
-            });
-            this.loans.set(remoteLoans);
+          const remoteLoans: Loan[] = [];
+          snap.forEach((d) => {
+            if (!d.id.startsWith('loan_sample_') && !d.id.includes('sample')) {
+              remoteLoans.push({ id: d.id, ...(d.data() as any) });
+            }
+          });
+          this.loans.set(remoteLoans);
+          if (uidStorageKey) {
             try {
-              localStorage.setItem(STORAGE_KEY, JSON.stringify(remoteLoans));
+              localStorage.setItem(uidStorageKey, JSON.stringify(remoteLoans));
             } catch {}
-            return;
           }
+          return;
         } catch (e) {
-          console.warn('Firestore loan sync fallback to cache:', e);
+          console.warn('Firestore loan sync fallback to uid cache:', e);
+        }
+      }
+
+      if (uidStorageKey) {
+        const raw = localStorage.getItem(uidStorageKey);
+        if (raw) {
+          const parsed: Loan[] = JSON.parse(raw);
+          if (Array.isArray(parsed)) {
+            const cleaned = parsed.filter(
+              (l) => l && l.id && !l.id.startsWith('loan_sample_') && !l.id.includes('sample')
+            );
+            this.loans.set(cleaned);
+          }
         }
       }
     } catch (e) {
@@ -698,13 +718,16 @@ export class EmiService {
 
   private async saveLoans(list: Loan[]) {
     this.loans.set(list);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
-    } catch (e) {
-      console.error('Failed to save loans to localStorage:', e);
+    const uid = this.auth?.currentUser?.uid;
+    const uidStorageKey = this.getStorageKey(STORAGE_KEY, uid);
+    if (uidStorageKey) {
+      try {
+        localStorage.setItem(uidStorageKey, JSON.stringify(list));
+      } catch (e) {
+        console.error('Failed to save loans to localStorage:', e);
+      }
     }
 
-    const uid = this.auth?.currentUser?.uid;
     if (uid && this.firestore) {
       try {
         for (const l of list) {
@@ -721,11 +744,11 @@ export class EmiService {
     return JSON.stringify(this.loans(), null, 2);
   }
 
-  importJson(jsonStr: string): boolean {
+  async importJson(jsonStr: string): Promise<boolean> {
     try {
       const parsed = JSON.parse(jsonStr);
       if (Array.isArray(parsed)) {
-        this.saveLoans(parsed);
+        await this.saveLoans(parsed);
         return true;
       }
       return false;
@@ -734,7 +757,36 @@ export class EmiService {
     }
   }
 
-  clearAllLoans() {
-    this.saveLoans([]);
+  async clearAllLoans(): Promise<void> {
+    const existingIds = this.loans().map((l) => l.id).filter(Boolean);
+    this.loans.set([]);
+
+    const uid = this.auth?.currentUser?.uid;
+    const uidStorageKey = this.getStorageKey(STORAGE_KEY, uid);
+    if (uidStorageKey) {
+      try {
+        localStorage.removeItem(uidStorageKey);
+      } catch {}
+    }
+
+    if (uid && this.firestore) {
+      try {
+        const colRef = collection(this.firestore, `users/${uid}/loans`);
+        const snap = await getDocs(colRef);
+        const idsToDelete = new Set<string>(existingIds);
+        snap.docs.forEach((d) => idsToDelete.add(d.id));
+        const allIds = Array.from(idsToDelete);
+        const CHUNK_SIZE = 500;
+        for (let i = 0; i < allIds.length; i += CHUNK_SIZE) {
+          const batch = writeBatch(this.firestore);
+          for (const id of allIds.slice(i, i + CHUNK_SIZE)) {
+            batch.delete(doc(this.firestore, `users/${uid}/loans/${id}`));
+          }
+          await batch.commit();
+        }
+      } catch (err) {
+        console.warn('Could not delete all loans from Firestore:', err);
+      }
+    }
   }
 }

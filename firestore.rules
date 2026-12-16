@@ -2,9 +2,12 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // User must be authenticated
+    // User must be authenticated with verified email (Google/OAuth counts as verified)
     function isAuthenticated() {
-      return request.auth != null;
+      return request.auth != null && (
+        request.auth.token.email_verified == true ||
+        request.auth.token.firebase.sign_in_provider != 'password'
+      );
     }
 
     // User can only access their own user document and subcollections
@@ -12,31 +15,84 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    function isValidMapWrite() {
+      return request.resource.data is map;
+    }
+
     match /users/{userId} {
-      allow read, write: if isOwner(userId);
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidMapWrite();
+      allow delete: if isOwner(userId);
 
-      // SIP Plans & Installments
+      // Core financial collections
       match /sips/{sipId} {
-        allow read, write: if isOwner(userId);
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidMapWrite();
       }
 
-      // Assets & Holdings
       match /assets/{assetId} {
-        allow read, write: if isOwner(userId);
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidMapWrite();
       }
 
-      // Transactions
       match /transactions/{transactionId} {
-        allow read, write: if isOwner(userId);
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidMapWrite();
       }
 
-      // Snapshots, Analytics & Settings
-      match /{document=**} {
-        allow read, write: if isOwner(userId);
+      match /loans/{loanId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidMapWrite();
+      }
+
+      match /goals/{goalId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidMapWrite();
+      }
+
+      match /snapshots/{snapshotId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidMapWrite();
+      }
+
+      match /essentials/{docId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidMapWrite();
+      }
+
+      match /analytics/{docId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidMapWrite();
+      }
+
+      // Restricted security & settings docs (explicitly enumerated; no wildcard override)
+      match /settings/{settingId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && settingId in ['security', 'preferences', 'finances', 'google_finance']
+          && isValidMapWrite();
+        allow delete: if isOwner(userId) && settingId in ['security', 'preferences', 'finances', 'google_finance'];
+      }
+
+      match /sessions/{sessionId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidMapWrite()
+          && (!('isVerified' in request.resource.data) || request.resource.data.isVerified is bool);
+      }
+
+      match /security/{secId} {
+        allow read: if isOwner(userId) && secId == 'mcp_auth';
+        allow create, update: if isOwner(userId)
+          && secId == 'mcp_auth'
+          && isValidMapWrite()
+          && request.resource.data.uid == userId
+          && request.resource.data.status in ['active', 'revoked'];
+        allow delete: if isOwner(userId) && secId == 'mcp_auth';
       }
     }
 
-    // Default deny all other paths
+    // Default deny all other paths (including system/* used solely by Admin SDK)
     match /{document=**} {
       allow read, write: if false;
     }

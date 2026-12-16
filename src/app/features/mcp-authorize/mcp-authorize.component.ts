@@ -1,14 +1,19 @@
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Auth } from '@angular/fire/auth';
-import { McpAuthService } from '../../services/mcp-auth.service';
+import { PinSecurityService } from '../../services/pin-security.service';
+import { PinLockComponent } from '../../shared/pin-lock/pin-lock.component';
 
 @Component({
   selector: 'app-mcp-authorize',
   standalone: true,
-  imports: [CommonModule, RouterModule],
+  imports: [CommonModule, RouterModule, PinLockComponent],
   template: `
+    @if (pinSecurity.isLocked()) {
+      <app-pin-lock />
+    } @else {
     <div class="mcp-auth-container">
       <div class="mcp-auth-card">
         <!-- Brand Header -->
@@ -81,6 +86,14 @@ import { McpAuthService } from '../../services/mcp-auth.service';
           </ul>
         </div>
 
+        <!-- Error Banner -->
+        @if (errorMessage()) {
+          <div class="security-note" role="alert" style="background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.35); color: #fca5a5;">
+            <span class="material-icons sec-icon" style="color: #f87171;">error_outline</span>
+            <span>{{ errorMessage() }}</span>
+          </div>
+        }
+
         <!-- Security Note -->
         <div class="security-note">
           <span class="material-icons sec-icon">lock</span>
@@ -89,12 +102,13 @@ import { McpAuthService } from '../../services/mcp-auth.service';
 
         <!-- Action Buttons -->
         <div class="actions-row">
-          <button class="btn-cancel" (click)="cancel()">
+          <button type="button" class="btn-cancel" (click)="cancel()">
             <span>Cancel</span>
           </button>
           <button 
+            type="button"
             class="btn-approve" 
-            [disabled]="isAuthorizing() || !currentUser()" 
+            [disabled]="isAuthorizing() || !currentUser() || !!errorMessage()" 
             (click)="authorizeAndConnect()">
             <span class="material-icons">{{ isAuthorizing() ? 'sync' : 'bolt' }}</span>
             <span>{{ isAuthorizing() ? 'Connecting...' : 'Authorize & Connect' }}</span>
@@ -102,6 +116,7 @@ import { McpAuthService } from '../../services/mcp-auth.service';
         </div>
       </div>
     </div>
+    }
   `,
   styles: [`
     .mcp-auth-container {
@@ -393,14 +408,16 @@ import { McpAuthService } from '../../services/mcp-auth.service';
     }
   `]
 })
-export class McpAuthorizeComponent implements OnInit {
+export class McpAuthorizeComponent implements OnInit, OnDestroy {
   private auth = inject(Auth);
-  private mcpAuth = inject(McpAuthService);
+  public pinSecurity = inject(PinSecurityService);
   private route = inject(ActivatedRoute);
   private router = inject(Router);
+  private destroyRef = inject(DestroyRef);
 
   currentUser = signal<any>(null);
   isAuthorizing = signal(false);
+  errorMessage = signal<string | null>(null);
 
   // OAuth query parameters
   private clientId = '';
@@ -409,76 +426,127 @@ export class McpAuthorizeComponent implements OnInit {
   private codeChallenge = '';
   private codeChallengeMethod = '';
   private mcpServerBase = 'https://finance-tracker-vczn.onrender.com';
+  private authUnsub?: () => void;
+
+  private readonly ALLOWED_SERVER_ORIGINS = new Set<string>([
+    'https://finance-tracker-vczn.onrender.com',
+  ]);
+
+  private isAllowedServerBase(rawUrl: string): string | null {
+    try {
+      const parsed = new URL(rawUrl);
+      if (this.ALLOWED_SERVER_ORIGINS.has(parsed.origin)) {
+        return parsed.origin;
+      }
+      if (
+        parsed.protocol === 'http:' &&
+        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+      ) {
+        return parsed.origin;
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
+  private isSafeRedirectUri(rawUrl: string): boolean {
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === 'https:') return true;
+      if (
+        parsed.protocol === 'http:' &&
+        (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+      ) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
 
   ngOnInit(): void {
-    // Extract OAuth parameters forwarded from MCP server
-    this.route.queryParams.subscribe((params) => {
-      this.clientId = params['client_id'] || '';
-      this.redirectUri = params['redirect_uri'] || '';
-      this.state = params['state'] || '';
-      this.codeChallenge = params['code_challenge'] || '';
-      this.codeChallengeMethod = params['code_challenge_method'] || '';
-      if (params['server']) {
-        this.mcpServerBase = params['server'];
-      }
-    });
+    this.route.queryParams
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe((params) => {
+        this.errorMessage.set(null);
+        this.clientId = params['client_id'] || '';
+        const rawRedirect = params['redirect_uri'] || '';
+        if (rawRedirect && !this.isSafeRedirectUri(rawRedirect)) {
+          this.redirectUri = '';
+          this.errorMessage.set('Untrusted or invalid redirect_uri parameter.');
+        } else {
+          this.redirectUri = rawRedirect;
+        }
+        this.state = params['state'] || '';
+        this.codeChallenge = params['code_challenge'] || '';
+        this.codeChallengeMethod = params['code_challenge_method'] || '';
+        if (params['server']) {
+          const safeOrigin = this.isAllowedServerBase(params['server']);
+          if (!safeOrigin) {
+            this.errorMessage.set('Untrusted authorization server URL rejected.');
+          } else {
+            this.mcpServerBase = safeOrigin;
+          }
+        }
+      });
 
-    // Check Firebase authentication state
-    this.auth.onAuthStateChanged(async (user) => {
+    this.authUnsub = this.auth.onAuthStateChanged(async (user) => {
       if (user) {
         this.currentUser.set(user);
-        // Preload or generate active MCP key for this user
-        await this.mcpAuth.loadUserMcpAuth(user.uid);
-        if (!this.mcpAuth.token()) {
-          await this.mcpAuth.generatePersonalMcpKey('AI Connector');
-        }
+        await this.pinSecurity.ensureLoaded(user.uid);
       } else {
-        // Not logged in -> Redirect to login page preserving the authorize URL
+        this.currentUser.set(null);
         const currentUrl = this.router.url;
         this.router.navigate(['/login'], { queryParams: { redirect: currentUrl } });
       }
     });
   }
 
+  ngOnDestroy(): void {
+    this.authUnsub?.();
+  }
+
   async authorizeAndConnect(): Promise<void> {
     const user = this.currentUser();
-    if (!user) return;
+    if (!user || this.pinSecurity.isLocked() || this.errorMessage()) return;
 
     this.isAuthorizing.set(true);
+    this.errorMessage.set(null);
 
     try {
-      // Ensure user has an active token
-      let token = this.mcpAuth.token();
-      if (!token) {
-        token = await this.mcpAuth.generatePersonalMcpKey('AI Connector');
+      const idToken = await user.getIdToken();
+      const response = await fetch(`${this.mcpServerBase}/oauth/authorize-exchange`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          client_id: this.clientId || undefined,
+          redirect_uri: this.redirectUri || undefined,
+          state: this.state || undefined,
+          code_challenge: this.codeChallenge || undefined,
+          code_challenge_method: this.codeChallengeMethod || undefined,
+        }),
+      });
+
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result?.redirectTo || !this.isSafeRedirectUri(result.redirectTo)) {
+        throw new Error(result?.error_description || result?.error || 'Failed to issue authorization code.');
       }
 
-      if (!token) {
-        alert('Failed to retrieve personal key. Please try again.');
-        this.isAuthorizing.set(false);
-        return;
-      }
-
-      // Build the callback URL back to MCP server to finish the OAuth code exchange
-      const callbackUrl = new URL(`${this.mcpServerBase}/oauth/authorize`);
-      callbackUrl.searchParams.set('token', token);
-      if (this.clientId) callbackUrl.searchParams.set('client_id', this.clientId);
-      if (this.redirectUri) callbackUrl.searchParams.set('redirect_uri', this.redirectUri);
-      if (this.state) callbackUrl.searchParams.set('state', this.state);
-      if (this.codeChallenge) callbackUrl.searchParams.set('code_challenge', this.codeChallenge);
-      if (this.codeChallengeMethod) callbackUrl.searchParams.set('code_challenge_method', this.codeChallengeMethod);
-
-      // Redirect browser back to the MCP server endpoint with token attached
-      window.location.href = callbackUrl.toString();
+      window.location.href = result.redirectTo;
     } catch (err: any) {
       console.error('[McpAuthorize] Authorization failed:', err);
-      alert('Error during authorization: ' + err.message);
+      this.errorMessage.set(err?.message || 'Authorization failed. Please try again.');
       this.isAuthorizing.set(false);
     }
   }
 
   cancel(): void {
-    if (this.redirectUri) {
+    if (this.redirectUri && this.isSafeRedirectUri(this.redirectUri)) {
       const cancelUrl = new URL(this.redirectUri);
       cancelUrl.searchParams.set('error', 'access_denied');
       cancelUrl.searchParams.set('error_description', 'User cancelled authorization');

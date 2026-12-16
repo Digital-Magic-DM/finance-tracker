@@ -20,10 +20,62 @@ export class PinSecurityService {
     readonly isLocked = signal<boolean>(false);
     readonly requireLaunchLock = signal<boolean>(true);
     readonly isLoaded = signal<boolean>(false);
+    readonly pinLength = signal<number>(4);
+    readonly hasKnownPinLength = signal<boolean>(false);
+    readonly lockoutUntil = signal<number>(0);
 
     private currentPinHash: string | null = null;
     private currentPinSalt: string | null = null;
+    private failedAttempts = 0;
     private loadPromiseMap = new Map<string, Promise<boolean>>();
+
+    private safeGetLocal(key: string): string | null {
+        try {
+            return localStorage.getItem(key);
+        } catch {
+            return null;
+        }
+    }
+
+    private safeSetLocal(key: string, val: string): void {
+        try {
+            localStorage.setItem(key, val);
+        } catch {
+            // ignore
+        }
+    }
+
+    private safeRemoveLocal(key: string): void {
+        try {
+            localStorage.removeItem(key);
+        } catch {
+            // ignore
+        }
+    }
+
+    private safeGetSession(key: string): string | null {
+        try {
+            return sessionStorage.getItem(key);
+        } catch {
+            return null;
+        }
+    }
+
+    private safeSetSession(key: string, val: string): void {
+        try {
+            sessionStorage.setItem(key, val);
+        } catch {
+            // ignore
+        }
+    }
+
+    private safeRemoveSession(key: string): void {
+        try {
+            sessionStorage.removeItem(key);
+        } catch {
+            // ignore
+        }
+    }
 
     constructor() {
         // Reactively watch for auth state changes to load PIN security
@@ -46,13 +98,18 @@ export class PinSecurityService {
 
         // Fast path: check localStorage synchronously
         const keys = this.getStorageKeys(targetUid);
-        const localHash = localStorage.getItem(keys.hash);
-        const localSalt = localStorage.getItem(keys.salt);
-        const localLaunch = localStorage.getItem(keys.launchLock);
-        const isSessionUnlocked = sessionStorage.getItem(keys.unlockedSession) === 'true';
+        const localHash = this.safeGetLocal(keys.hash);
+        const localSalt = this.safeGetLocal(keys.salt);
+        const localLaunch = this.safeGetLocal(keys.launchLock);
+        const localLen = Number(this.safeGetLocal(keys.length) || 0);
+        const isSessionUnlocked = this.safeGetSession(keys.unlockedSession) === 'true';
 
         if (localLaunch !== null) {
             this.requireLaunchLock.set(localLaunch === 'true');
+        }
+        if (localLen >= 4 && localLen <= 6) {
+            this.pinLength.set(localLen);
+            this.hasKnownPinLength.set(true);
         }
 
         if (localHash && localSalt) {
@@ -88,8 +145,10 @@ export class PinSecurityService {
         return {
             hash: `fintracker_pin_hash_${uid}`,
             salt: `fintracker_pin_salt_${uid}`,
+            length: `fintracker_pin_length_${uid}`,
             launchLock: `fintracker_pin_launch_lock_${uid}`,
             unlockedSession: `fintracker_pin_unlocked_${uid}`,
+            lockoutUntil: `fintracker_pin_lockout_${uid}`,
         };
     }
 
@@ -97,10 +156,18 @@ export class PinSecurityService {
         const keys = this.getStorageKeys(uid);
 
         // 1. Check local storage first for instant responsiveness
-        let localHash = localStorage.getItem(keys.hash);
-        let localSalt = localStorage.getItem(keys.salt);
-        const localLaunch = localStorage.getItem(keys.launchLock);
-        const isSessionUnlocked = sessionStorage.getItem(keys.unlockedSession) === 'true';
+        let localHash = this.safeGetLocal(keys.hash);
+        let localSalt = this.safeGetLocal(keys.salt);
+        const localLaunch = this.safeGetLocal(keys.launchLock);
+        const localLen = Number(this.safeGetLocal(keys.length) || 0);
+        const savedLockout = Number(this.safeGetLocal(keys.lockoutUntil) || 0);
+        const isSessionUnlocked = this.safeGetSession(keys.unlockedSession) === 'true';
+
+        this.lockoutUntil.set(savedLockout > Date.now() ? savedLockout : 0);
+        if (localLen >= 4 && localLen <= 6) {
+            this.pinLength.set(localLen);
+            this.hasKnownPinLength.set(true);
+        }
 
         if (localLaunch !== null) {
             this.requireLaunchLock.set(localLaunch === 'true');
@@ -115,18 +182,24 @@ export class PinSecurityService {
                 if (data['pinHash'] && data['pinSalt']) {
                     localHash = data['pinHash'];
                     localSalt = data['pinSalt'];
-                    localStorage.setItem(keys.hash, localHash!);
-                    localStorage.setItem(keys.salt, localSalt!);
+                    this.safeSetLocal(keys.hash, localHash!);
+                    this.safeSetLocal(keys.salt, localSalt!);
+                }
+                if (typeof data['pinLength'] === 'number' && data['pinLength'] >= 4 && data['pinLength'] <= 6) {
+                    this.pinLength.set(data['pinLength']);
+                    this.hasKnownPinLength.set(true);
+                    this.safeSetLocal(keys.length, String(data['pinLength']));
                 }
                 if (typeof data['requireOnLaunch'] === 'boolean') {
                     this.requireLaunchLock.set(data['requireOnLaunch']);
-                    localStorage.setItem(keys.launchLock, String(data['requireOnLaunch']));
+                    this.safeSetLocal(keys.launchLock, String(data['requireOnLaunch']));
                 }
             } else if (localHash && localSalt) {
                 // Migrate local PIN to Firestore if not already there
                 await setDoc(secDocRef, {
                     pinHash: localHash,
                     pinSalt: localSalt,
+                    ...(this.hasKnownPinLength() ? { pinLength: this.pinLength() } : {}),
                     requireOnLaunch: this.requireLaunchLock(),
                     updatedAt: new Date().toISOString()
                 }, { merge: true });
@@ -157,18 +230,44 @@ export class PinSecurityService {
     private resetState() {
         this.isPinSet.set(false);
         this.isLocked.set(false);
+        this.pinLength.set(4);
+        this.hasKnownPinLength.set(false);
+        this.lockoutUntil.set(0);
+        this.failedAttempts = 0;
         this.currentPinHash = null;
         this.currentPinSalt = null;
         this.isLoaded.set(false);
         this.loadPromiseMap.clear();
     }
 
-    private async hashPin(pin: string, salt: string): Promise<string> {
+    private async hashLegacySha256(pin: string, salt: string): Promise<string> {
         const encoder = new TextEncoder();
         const data = encoder.encode(`${salt}:fintracker_secret:${pin}`);
         const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-        const hashArray = Array.from(new Uint8Array(hashBuffer));
-        return hashArray.map(b => b.toString(16).padStart(2, '0')).join('');
+        return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    private async hashPin(pin: string, salt: string): Promise<string> {
+        const encoder = new TextEncoder();
+        const baseKey = await crypto.subtle.importKey(
+            'raw',
+            encoder.encode(pin),
+            'PBKDF2',
+            false,
+            ['deriveBits']
+        );
+        const derivedBits = await crypto.subtle.deriveBits(
+            {
+                name: 'PBKDF2',
+                salt: encoder.encode(`${salt}:fintracker_pin_v2`),
+                iterations: 100000,
+                hash: 'SHA-256',
+            },
+            baseKey,
+            256
+        );
+        const hex = Array.from(new Uint8Array(derivedBits)).map(b => b.toString(16).padStart(2, '0')).join('');
+        return `v2:${hex}`;
     }
 
     private generateSalt(): string {
@@ -184,6 +283,10 @@ export class PinSecurityService {
         const uid = this.auth.currentUser?.uid;
         if (!uid) return { success: false, message: 'Please sign in to set a security PIN.' };
 
+        if (this.isPinSet()) {
+            return { success: false, message: 'PIN is already configured. Use Change PIN in Settings.' };
+        }
+
         if (!/^\d{4,6}$/.test(pin)) {
             return { success: false, message: 'PIN must be between 4 and 6 numeric digits.' };
         }
@@ -193,13 +296,16 @@ export class PinSecurityService {
             const hash = await this.hashPin(pin, salt);
             const keys = this.getStorageKeys(uid);
 
-            localStorage.setItem(keys.hash, hash);
-            localStorage.setItem(keys.salt, salt);
-            localStorage.setItem(keys.launchLock, 'true');
-            sessionStorage.setItem(keys.unlockedSession, 'true');
+            this.safeSetLocal(keys.hash, hash);
+            this.safeSetLocal(keys.salt, salt);
+            this.safeSetLocal(keys.length, String(pin.length));
+            this.safeSetLocal(keys.launchLock, 'true');
+            this.safeSetSession(keys.unlockedSession, 'true');
 
             this.currentPinHash = hash;
             this.currentPinSalt = salt;
+            this.pinLength.set(pin.length);
+            this.hasKnownPinLength.set(true);
             this.isPinSet.set(true);
             this.isLocked.set(false);
             this.requireLaunchLock.set(true);
@@ -211,6 +317,7 @@ export class PinSecurityService {
                 await setDoc(secDocRef, {
                     pinHash: hash,
                     pinSalt: salt,
+                    pinLength: pin.length,
                     requireOnLaunch: true,
                     updatedAt: new Date().toISOString()
                 }, { merge: true });
@@ -225,13 +332,60 @@ export class PinSecurityService {
         }
     }
 
+    getLockoutRemainingSeconds(): number {
+        const remaining = this.lockoutUntil() - Date.now();
+        return remaining > 0 ? Math.ceil(remaining / 1000) : 0;
+    }
+
     /**
-     * Verify if the entered PIN matches the active PIN
+     * Verify if the entered PIN matches the active PIN (auto-upgrades legacy SHA-256 to PBKDF2 v2)
      */
     async verifyPin(pin: string): Promise<boolean> {
         if (!this.currentPinHash || !this.currentPinSalt) return false;
-        const testHash = await this.hashPin(pin, this.currentPinSalt);
-        return testHash === this.currentPinHash;
+        if (this.getLockoutRemainingSeconds() > 0) return false;
+
+        let valid = false;
+        if (this.currentPinHash.startsWith('v2:')) {
+            const testHash = await this.hashPin(pin, this.currentPinSalt);
+            valid = testHash === this.currentPinHash;
+        } else {
+            const legacyHash = await this.hashLegacySha256(pin, this.currentPinSalt);
+            valid = legacyHash === this.currentPinHash;
+            if (valid) {
+                // Transparently upgrade hash to PBKDF2 v2 and persist pinLength
+                const uid = this.auth.currentUser?.uid;
+                const upgradedHash = await this.hashPin(pin, this.currentPinSalt);
+                this.currentPinHash = upgradedHash;
+                this.pinLength.set(pin.length);
+                this.hasKnownPinLength.set(true);
+                if (uid) {
+                    const keys = this.getStorageKeys(uid);
+                    this.safeSetLocal(keys.hash, upgradedHash);
+                    this.safeSetLocal(keys.length, String(pin.length));
+                    setDoc(doc(this.firestore, `users/${uid}/settings/security`), {
+                        pinHash: upgradedHash,
+                        pinLength: pin.length,
+                        updatedAt: new Date().toISOString(),
+                    }, { merge: true }).catch(() => {});
+                }
+            }
+        }
+
+        const uid = this.auth.currentUser?.uid;
+        if (valid) {
+            this.failedAttempts = 0;
+            this.lockoutUntil.set(0);
+            if (uid) this.safeRemoveLocal(this.getStorageKeys(uid).lockoutUntil);
+        } else {
+            this.failedAttempts += 1;
+            if (this.failedAttempts >= 5) {
+                const multiplier = Math.min(300, 30 * Math.pow(2, this.failedAttempts - 5));
+                const until = Date.now() + multiplier * 1000;
+                this.lockoutUntil.set(until);
+                if (uid) this.safeSetLocal(this.getStorageKeys(uid).lockoutUntil, String(until));
+            }
+        }
+        return valid;
     }
 
     /**
@@ -258,12 +412,15 @@ export class PinSecurityService {
             const newHash = await this.hashPin(newPin, newSalt);
             const keys = this.getStorageKeys(uid);
 
-            localStorage.setItem(keys.hash, newHash);
-            localStorage.setItem(keys.salt, newSalt);
-            sessionStorage.setItem(keys.unlockedSession, 'true');
+            this.safeSetLocal(keys.hash, newHash);
+            this.safeSetLocal(keys.salt, newSalt);
+            this.safeSetLocal(keys.length, String(newPin.length));
+            this.safeSetSession(keys.unlockedSession, 'true');
 
             this.currentPinHash = newHash;
             this.currentPinSalt = newSalt;
+            this.pinLength.set(newPin.length);
+            this.hasKnownPinLength.set(true);
 
             // Sync with Firestore
             try {
@@ -271,6 +428,7 @@ export class PinSecurityService {
                 await setDoc(secDocRef, {
                     pinHash: newHash,
                     pinSalt: newSalt,
+                    pinLength: newPin.length,
                     updatedAt: new Date().toISOString()
                 }, { merge: true });
             } catch (fsErr) {
@@ -297,13 +455,17 @@ export class PinSecurityService {
 
         try {
             const keys = this.getStorageKeys(uid);
-            localStorage.removeItem(keys.hash);
-            localStorage.removeItem(keys.salt);
-            localStorage.removeItem(keys.launchLock);
-            sessionStorage.removeItem(keys.unlockedSession);
+            this.safeRemoveLocal(keys.hash);
+            this.safeRemoveLocal(keys.salt);
+            this.safeRemoveLocal(keys.length);
+            this.safeRemoveLocal(keys.launchLock);
+            this.safeRemoveLocal(keys.lockoutUntil);
+            this.safeRemoveSession(keys.unlockedSession);
 
             this.currentPinHash = null;
             this.currentPinSalt = null;
+            this.pinLength.set(4);
+            this.hasKnownPinLength.set(false);
             this.isPinSet.set(false);
             this.isLocked.set(false);
             this.loadPromiseMap.clear();
@@ -329,7 +491,7 @@ export class PinSecurityService {
         const uid = this.auth.currentUser?.uid;
         if (uid) {
             const keys = this.getStorageKeys(uid);
-            sessionStorage.removeItem(keys.unlockedSession);
+            this.safeRemoveSession(keys.unlockedSession);
         }
         this.isLocked.set(true);
         this.snackbar.show('FinTracker locked.', 'info');
@@ -344,7 +506,7 @@ export class PinSecurityService {
             const uid = this.auth.currentUser?.uid;
             if (uid) {
                 const keys = this.getStorageKeys(uid);
-                sessionStorage.setItem(keys.unlockedSession, 'true');
+                this.safeSetSession(keys.unlockedSession, 'true');
             }
             this.isLocked.set(false);
             this.snackbar.show('Access granted.', 'success');
@@ -360,7 +522,7 @@ export class PinSecurityService {
         const uid = this.auth.currentUser?.uid;
         if (uid) {
             const keys = this.getStorageKeys(uid);
-            sessionStorage.setItem(keys.unlockedSession, 'true');
+            this.safeSetSession(keys.unlockedSession, 'true');
         }
         this.isLocked.set(false);
         this.snackbar.show('Access granted via biometrics.', 'success');
@@ -375,7 +537,7 @@ export class PinSecurityService {
         const uid = this.auth.currentUser?.uid;
         if (uid) {
             const keys = this.getStorageKeys(uid);
-            localStorage.setItem(keys.launchLock, String(enabled));
+            this.safeSetLocal(keys.launchLock, String(enabled));
             try {
                 const secDocRef = doc(this.firestore, `users/${uid}/settings/security`);
                 await setDoc(secDocRef, {

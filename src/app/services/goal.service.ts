@@ -1,7 +1,8 @@
 import { Injectable, inject, signal, computed, effect } from '@angular/core';
 import { Firestore } from '@angular/fire/firestore';
-import { Auth } from '@angular/fire/auth';
-import { collection, doc, setDoc, deleteDoc, getDocs } from 'firebase/firestore';
+import { Auth, user } from '@angular/fire/auth';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { collection, doc, setDoc, deleteDoc, getDocs, deleteField } from 'firebase/firestore';
 import { AssetService } from './asset.service';
 import { SipService } from './sip.service';
 import { PinSecurityService } from './pin-security.service';
@@ -28,6 +29,7 @@ export class GoalService {
   private sipService = inject(SipService);
   private pinSecurity = inject(PinSecurityService, { optional: true });
   private snackbar = inject(SnackbarService);
+  private currentUser = this.auth ? toSignal(user(this.auth)) : signal(null);
 
   readonly goals = signal<Goal[]>([]);
   readonly loading = signal<boolean>(false);
@@ -37,18 +39,15 @@ export class GoalService {
 
   constructor() {
     this.assetService.getAssets().subscribe((list) => this.assets.set(list || []));
-    if (this.pinSecurity) {
-      effect(() => {
-        const locked = this.pinSecurity?.isLocked();
-        if (!locked) {
-          this.loadGoals();
-        } else {
-          this.goals.set([]);
-        }
-      });
-    } else {
-      this.loadGoals();
-    }
+    effect(() => {
+      const currentUser = this.currentUser();
+      const locked = this.pinSecurity?.isLocked();
+      if (currentUser && !locked) {
+        this.loadGoals();
+      } else {
+        this.goals.set([]);
+      }
+    });
   }
 
   // ── Computed Goals With Live Progress ──
@@ -149,52 +148,48 @@ export class GoalService {
     };
   });
 
+  private getUidStorageKey(uid?: string | null): string | null {
+    const resolved = uid ?? this.auth?.currentUser?.uid;
+    return resolved ? `${STORAGE_KEY}_${resolved}` : null;
+  }
+
   // ── Persistence & Loading ──
   async loadGoals() {
-    if (this.pinSecurity?.isLocked()) {
+    const uid = this.auth?.currentUser?.uid;
+    if (!uid || this.pinSecurity?.isLocked()) {
       this.goals.set([]);
       return;
     }
 
     this.loading.set(true);
     let loaded: Goal[] = [];
+    const uidKey = this.getUidStorageKey(uid);
 
-    // 1. Try local cache
-    try {
-      const cached = localStorage.getItem(STORAGE_KEY);
-      if (cached) {
-        loaded = JSON.parse(cached);
-        this.goals.set(loaded);
-      }
-    } catch {}
-
-    // 2. Fetch from Firestore if logged in
-    const uid = this.auth?.currentUser?.uid;
     if (this.firestore && uid) {
       try {
         const snap = await getDocs(collection(this.firestore, `users/${uid}/goals`));
         if (!snap.empty) {
           loaded = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) } as Goal));
           this.goals.set(loaded);
-          try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(loaded));
-          } catch {}
-        } else if (loaded.length === 0) {
-          // Initialize Starter Goal (e.g. Retirement or Financial Freedom)
+          await this.saveGoals(loaded);
+        } else {
+          // Create starter goal only when Firestore confirms empty collection for this UID
           const starter = this.createStarterGoal();
           await this.addGoal(starter);
           return;
         }
       } catch (err) {
         console.warn('[GoalService] Firestore load error:', err);
+        if (uidKey) {
+          try {
+            const cached = localStorage.getItem(uidKey);
+            if (cached) {
+              loaded = JSON.parse(cached);
+              this.goals.set(loaded);
+            }
+          } catch {}
+        }
       }
-    } else if (loaded.length === 0) {
-      // Local fallback starter
-      const starter = this.createStarterGoal();
-      this.goals.set([starter]);
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify([starter]));
-      } catch {}
     }
 
     this.loading.set(false);
@@ -219,8 +214,10 @@ export class GoalService {
 
   private async saveGoals(list: Goal[]) {
     this.goals.set(list);
+    const uidKey = this.getUidStorageKey();
+    if (!uidKey) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+      localStorage.setItem(uidKey, JSON.stringify(list));
     } catch {}
   }
 
@@ -287,7 +284,10 @@ export class GoalService {
     for (const a of assets) {
       if (a.goalId === id && a.id) {
         try {
-          await this.assetService.updateAsset(a.id, { goalId: undefined, goalName: undefined });
+          await this.assetService.updateAsset(a.id, {
+            goalId: deleteField() as any,
+            goalName: deleteField() as any,
+          });
         } catch {}
       }
     }
@@ -297,7 +297,10 @@ export class GoalService {
     for (const s of sips) {
       if (s.goalId === id) {
         try {
-          await this.sipService.updateSip(s.id, { goalId: undefined, goalName: undefined });
+          await this.sipService.updateSip(s.id, {
+            goalId: deleteField() as any,
+            goalName: deleteField() as any,
+          });
         } catch {}
       }
     }
@@ -319,8 +322,8 @@ export class GoalService {
   async mapAssetToGoal(assetId: string, goalId: string | null): Promise<void> {
     const goal = goalId ? this.goals().find((g) => g.id === goalId) : null;
     await this.assetService.updateAsset(assetId, {
-      goalId: goalId || undefined,
-      goalName: goal ? goal.name : undefined,
+      goalId: (goalId || deleteField()) as any,
+      goalName: (goal ? goal.name : deleteField()) as any,
     });
     this.snackbar.show(
       goalId ? `Asset mapped to goal: "${goal?.name}"` : 'Asset unlinked from goal.',
@@ -331,8 +334,8 @@ export class GoalService {
   async mapSipToGoal(sipId: string, goalId: string | null): Promise<void> {
     const goal = goalId ? this.goals().find((g) => g.id === goalId) : null;
     await this.sipService.updateSip(sipId, {
-      goalId: goalId || undefined,
-      goalName: goal ? goal.name : undefined,
+      goalId: (goalId || deleteField()) as any,
+      goalName: (goal ? goal.name : deleteField()) as any,
     });
     this.snackbar.show(
       goalId ? `SIP mapped to goal: "${goal?.name}"` : 'SIP unlinked from goal.',

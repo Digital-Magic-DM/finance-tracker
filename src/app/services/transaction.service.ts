@@ -12,8 +12,9 @@ import {
     updateDoc,
     deleteDoc,
 } from 'firebase/firestore';
-import { Auth } from '@angular/fire/auth';
-import { Observable } from 'rxjs';
+import { Auth, user } from '@angular/fire/auth';
+import { toObservable } from '@angular/core/rxjs-interop';
+import { combineLatest, Observable, of, switchMap } from 'rxjs';
 import { Transaction } from '../models/finance.models';
 import { PinSecurityService } from './pin-security.service';
 
@@ -23,6 +24,7 @@ export class TransactionService {
     private auth = inject(Auth);
     private injector = inject(Injector);
     private pinSecurity = inject(PinSecurityService, { optional: true });
+    private locked$ = this.pinSecurity ? toObservable(this.pinSecurity.isLocked) : of(false);
 
     private getCollectionRef() {
         if (this.pinSecurity?.isLocked()) return null;
@@ -32,16 +34,19 @@ export class TransactionService {
     }
 
     getTransactions(): Observable<Transaction[]> {
-        return new Observable<Transaction[]>(subscriber => {
-            runInInjectionContext(this.injector, () => {
-                const col = this.getCollectionRef();
-                if (!col) { subscriber.next([]); subscriber.complete(); return; }
-                const q = query(col, orderBy('date', 'desc'));
-                const sub = (collectionData(q, { idField: 'id' }) as Observable<Transaction[]>)
-                    .subscribe(subscriber);
-                return () => sub.unsubscribe();
-            });
-        });
+        return combineLatest([user(this.auth), this.locked$]).pipe(
+            switchMap(([currentUser, locked]) => {
+                if (!currentUser || locked) return of([]);
+                return new Observable<Transaction[]>((subscriber) =>
+                    runInInjectionContext(this.injector, () => {
+                        const col = collection(this.firestore, `users/${currentUser.uid}/transactions`);
+                        const q = query(col, orderBy('date', 'desc'));
+                        const sub = (collectionData(q, { idField: 'id' }) as Observable<Transaction[]>).subscribe(subscriber);
+                        return () => sub.unsubscribe();
+                    })
+                );
+            })
+        );
     }
 
     async addTransaction(tx: Omit<Transaction, 'id'>): Promise<void> {
@@ -86,17 +91,23 @@ export class TransactionService {
         if (!uid || transactions.length === 0) return { created: 0 };
 
         const { writeBatch } = await import('firebase/firestore');
-        const batch = writeBatch(this.firestore);
+        const CHUNK_SIZE = 500;
+        let created = 0;
 
-        transactions.forEach(tx => {
-            const ref = doc(collection(this.firestore, `users/${uid}/transactions`));
-            batch.set(ref, {
-                ...tx,
-                date: tx.date instanceof Date ? tx.date : new Date(tx.date)
+        for (let i = 0; i < transactions.length; i += CHUNK_SIZE) {
+            const chunk = transactions.slice(i, i + CHUNK_SIZE);
+            const batch = writeBatch(this.firestore);
+            chunk.forEach(tx => {
+                const ref = doc(collection(this.firestore, `users/${uid}/transactions`));
+                batch.set(ref, {
+                    ...tx,
+                    date: tx.date instanceof Date ? tx.date : new Date(tx.date)
+                });
             });
-        });
+            await batch.commit();
+            created += chunk.length;
+        }
 
-        await batch.commit();
-        return { created: transactions.length };
+        return { created };
     }
 }

@@ -18,15 +18,33 @@ import {
   SipStatus,
 } from './types.js';
 
+export function assertValidDocId(id: string, label: string): string {
+  const trimmed = (id || '').trim();
+  if (!trimmed || trimmed.includes('/') || trimmed.includes('\\') || trimmed.includes('..')) {
+    throw new Error(`Invalid ${label} ID.`);
+  }
+  return trimmed;
+}
+
 export function resolveUserId(explicitUid?: string, sessionUid?: string): string {
-  // If this session was authenticated with a personal user token or OAuth, always bind to that user
+  // If this session was authenticated with a personal user token or OAuth, enforce tenant lock
   if (sessionUid) {
+    if (explicitUid && explicitUid !== sessionUid) {
+      throw new Error(
+        'Access denied: You are not permitted to query or mutate another user account.'
+      );
+    }
     return sessionUid;
   }
 
   // If no session UID, check DEFAULT_USER_UID from environment (standalone scripts / CLI only)
   const defaultUid = process.env.DEFAULT_USER_UID;
   if (defaultUid) {
+    if (explicitUid && explicitUid !== defaultUid) {
+      throw new Error(
+        'Access denied: You are not permitted to query or mutate another user account.'
+      );
+    }
     return defaultUid;
   }
 
@@ -195,8 +213,9 @@ export async function updateAssetPrice(
   currentPrice: number,
   notes?: string
 ): Promise<{ success: boolean }> {
+  const safeAssetId = assertValidDocId(assetId, 'Asset');
   const db = getFirestoreDb();
-  const docRef = db.doc(`users/${uid}/assets/${assetId}`);
+  const docRef = db.doc(`users/${uid}/assets/${safeAssetId}`);
   const snap = await docRef.get();
 
   if (!snap.exists) {
@@ -674,38 +693,45 @@ export async function recordLoanPayment(
   isPrepayment: boolean = false,
   notes?: string
 ): Promise<{ success: boolean; message: string; transactionId?: string }> {
+  const safeLoanId = assertValidDocId(loanId, 'Loan');
   const db = getFirestoreDb();
-  const loanRef = db.doc(`users/${uid}/loans/${loanId}`);
-  const snap = await loanRef.get();
+  const loanRef = db.doc(`users/${uid}/loans/${safeLoanId}`);
 
-  if (!snap.exists) {
-    throw new Error(`Loan with ID "${loanId}" not found in user portfolio.`);
-  }
+  const txMeta = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(loanRef);
+    if (!snap.exists) {
+      throw new Error(`Loan with ID "${safeLoanId}" not found in user portfolio.`);
+    }
 
-  const loan = snap.data() as Loan;
-  const payAmount = amount !== undefined && amount > 0 ? amount : loan.emiAmount;
+    const loan = snap.data() as Loan;
+    const payAmount = amount !== undefined && amount > 0 ? amount : loan.emiAmount;
 
-  if (isPrepayment) {
-    const prepaymentRecord: EmiPrepayment = {
-      date: new Date().toISOString(),
-      amount: payAmount,
-      type: 'reduce_tenure',
-      note: notes || 'Part-prepayment via MCP',
-    };
-    const prepayments = Array.isArray(loan.prepayments) ? [...loan.prepayments, prepaymentRecord] : [prepaymentRecord];
-    await loanRef.update({
-      prepayments,
-      updatedAt: new Date().toISOString(),
-    });
-  } else {
-    const nextPaidEmis = (loan.paidEmis || 0) + 1;
-    const isCompleted = nextPaidEmis >= loan.tenureMonths;
-    await loanRef.update({
-      paidEmis: nextPaidEmis,
-      status: isCompleted ? 'Closed' : 'Active',
-      updatedAt: new Date().toISOString(),
-    });
-  }
+    if (isPrepayment) {
+      const prepaymentRecord: EmiPrepayment = {
+        date: new Date().toISOString(),
+        amount: payAmount,
+        type: 'reduce_tenure',
+        note: notes || 'Part-prepayment via MCP',
+      };
+      const prepayments = Array.isArray(loan.prepayments) ? [...loan.prepayments, prepaymentRecord] : [prepaymentRecord];
+      tx.update(loanRef, {
+        prepayments,
+        updatedAt: new Date().toISOString(),
+      });
+    } else {
+      const nextPaidEmis = (loan.paidEmis || 0) + 1;
+      const isCompleted = nextPaidEmis >= loan.tenureMonths;
+      tx.update(loanRef, {
+        paidEmis: nextPaidEmis,
+        status: isCompleted ? 'Closed' : 'Active',
+        updatedAt: new Date().toISOString(),
+      });
+    }
+
+    return { loan, payAmount };
+  });
+
+  const { loan, payAmount } = txMeta;
 
   // Automatically insert an Expense transaction
   const txResult = await addTransaction(uid, {
@@ -1130,56 +1156,62 @@ export async function recordSipExecution(
   amount?: number,
   notes?: string
 ): Promise<{ success: boolean; message: string; transactionId: string; allottedUnits: number; nav: number }> {
+  const safeSipId = assertValidDocId(sipId, 'SIP');
   const db = getFirestoreDb();
-  const sipDocRef = db.doc(`users/${uid}/sips/${sipId}`);
-  const snap = await sipDocRef.get();
-
-  if (!snap.exists) {
-    throw new Error(`SIP with ID "${sipId}" not found for user ${uid}.`);
-  }
-
-  const sip = snap.data() as Sip;
-  const payAmount = amount !== undefined && amount > 0 ? amount : sip.amount;
+  const sipDocRef = db.doc(`users/${uid}/sips/${safeSipId}`);
   const today = new Date();
   const res = resolveMcpTradingDay(today);
 
-  // Realistic benchmark NAV estimation
-  let nav = 100.0;
-  if (/flexi|parag/i.test(sip.name)) nav = 86.42;
-  else if (/nifty|index|50/i.test(sip.name)) nav = 242.15;
-  else if (/small|quant/i.test(sip.name)) nav = 118.75;
-  else if (sip.category === 'Gold') nav = 68.5;
+  const txResultData = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(sipDocRef);
+    if (!snap.exists) {
+      throw new Error(`SIP with ID "${safeSipId}" not found for user ${uid}.`);
+    }
 
-  const allottedUnits = Math.round((payAmount / nav) * 1000) / 1000;
-  const instNumber = (sip.installments || []).length + 1;
+    const sip = snap.data() as Sip;
+    const payAmount = amount !== undefined && amount > 0 ? amount : sip.amount;
 
-  // 1. Record installment in SIP
-  const newInst: SipInstallment = {
-    id: 'inst_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
-    installmentNumber: instNumber,
-    scheduledDate: formatMcpDate(today),
-    executionDate: res.executionDate,
-    amount: payAmount,
-    nav,
-    units: allottedUnits,
-    status: 'Executed',
-    isMarketShifted: res.wasShifted,
-    shiftReason: res.reason,
-    autoExecuted: false,
-  };
+    // Realistic benchmark NAV estimation
+    let nav = 100.0;
+    if (/flexi|parag/i.test(sip.name)) nav = 86.42;
+    else if (/nifty|index|50/i.test(sip.name)) nav = 242.15;
+    else if (/small|quant/i.test(sip.name)) nav = 118.75;
+    else if (sip.category === 'Gold') nav = 68.5;
 
-  const updatedInstallments = [...(sip.installments || []), newInst];
-  const nextMonthTarget = new Date(today.getFullYear(), today.getMonth() + 1, sip.sipDay);
-  const nextExecDate = resolveMcpTradingDay(nextMonthTarget).executionDate;
+    const allottedUnits = Math.round((payAmount / nav) * 1000) / 1000;
+    const instNumber = (sip.installments || []).length + 1;
 
-  await sipDocRef.update({
-    installments: updatedInstallments,
-    installmentsPaid: (sip.installmentsPaid || 0) + 1,
-    totalInvested: (sip.totalInvested || 0) + payAmount,
-    lastExecutionDate: res.executionDate,
-    nextExecutionDate: nextExecDate,
-    updatedAt: new Date().toISOString(),
+    const newInst: SipInstallment = {
+      id: 'inst_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      installmentNumber: instNumber,
+      scheduledDate: formatMcpDate(today),
+      executionDate: res.executionDate,
+      amount: payAmount,
+      nav,
+      units: allottedUnits,
+      status: 'Executed',
+      isMarketShifted: res.wasShifted,
+      shiftReason: res.reason,
+      autoExecuted: false,
+    };
+
+    const updatedInstallments = [...(sip.installments || []), newInst];
+    const nextMonthTarget = new Date(today.getFullYear(), today.getMonth() + 1, sip.sipDay);
+    const nextExecDate = resolveMcpTradingDay(nextMonthTarget).executionDate;
+
+    tx.update(sipDocRef, {
+      installments: updatedInstallments,
+      installmentsPaid: (sip.installmentsPaid || 0) + 1,
+      totalInvested: (sip.totalInvested || 0) + payAmount,
+      lastExecutionDate: res.executionDate,
+      nextExecutionDate: nextExecDate,
+      updatedAt: new Date().toISOString(),
+    });
+
+    return { sip, payAmount, nav, allottedUnits, instNumber };
   });
+
+  const { sip, payAmount, nav, allottedUnits, instNumber } = txResultData;
 
   // 2. Automatically log an Investment Expense transaction
   const txResult = await addTransaction(uid, {

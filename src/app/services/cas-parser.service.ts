@@ -1247,8 +1247,8 @@ export class CasParserService {
       .replace(/\b\d+(?:\.\d+)?%/g, ' ')
       // Strip year ranges: e.g. 2028-29, 2021-22
       .replace(/\b20\d\d[-/]\d\d\b/g, ' ')
-      // Strip standalone maturity years: e.g. SGB 2028
-      .replace(/\b(19\d\d|20\d\d)\b/g, ' ')
+      // Strip standalone maturity years (without stripping integers of decimal prices like 1950.25 or 2045.80)
+      .replace(/(?<![\d.])\b(19\d\d|20\d\d)\b(?![\d.])/g, ' ')
       // Normalize hyphens attached to words so 'DIRECT- 1.893' doesn't turn into negative '-1.893'
       .replace(/(?<=[A-Za-z])-(?=\s|\d)/g, ' ')
       // Normalize CDSL empty balance dashes '--' into spaces

@@ -1,8 +1,9 @@
-import { Injectable, inject, computed } from '@angular/core';
+import { Injectable, Injector, inject, computed, runInInjectionContext } from '@angular/core';
 import { Firestore, doc, docData, setDoc } from '@angular/fire/firestore';
-import { Auth } from '@angular/fire/auth';
-import { Observable } from 'rxjs';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { Auth, user } from '@angular/fire/auth';
+import { Observable, combineLatest, of, switchMap } from 'rxjs';
+import { toObservable, toSignal } from '@angular/core/rxjs-interop';
+import { PinSecurityService } from './pin-security.service';
 import { AssetService } from './asset.service';
 import { TransactionService } from './transaction.service';
 import { GoogleFinanceService } from './google-finance.service';
@@ -14,19 +15,27 @@ import { AssetType, TransactionType, EssentialsProfile } from '../models/finance
 export class EssentialsService {
     private firestore = inject(Firestore);
     private auth = inject(Auth);
+    private injector = inject(Injector);
+    private pinSecurity = inject(PinSecurityService, { optional: true });
     private assetService = inject(AssetService);
     private txService = inject(TransactionService);
     private googleFinance = inject(GoogleFinanceService);
     private priceService = inject(PriceService);
     private snapshotService = inject(SnapshotService);
+    private locked$ = this.pinSecurity ? toObservable(this.pinSecurity.isLocked) : of(false);
 
-    // Profile Data
-    private profileRef$ = new Observable<EssentialsProfile | null>(subscriber => {
-        const uid = this.auth.currentUser?.uid;
-        if (!uid) { subscriber.next(null); return; }
-        const ref = doc(this.firestore, `users/${uid}/essentials/profile`);
-        return docData(ref).subscribe(subscriber as any);
-    });
+    // Profile Data (reactive across PIN unlock and account switch)
+    private profileRef$ = combineLatest([user(this.auth), this.locked$]).pipe(
+        switchMap(([currentUser, locked]) => {
+            if (!currentUser || locked) return of(null);
+            return new Observable<EssentialsProfile | null>((subscriber) =>
+                runInInjectionContext(this.injector, () => {
+                    const ref = doc(this.firestore, `users/${currentUser.uid}/essentials/profile`);
+                    return docData(ref).subscribe(subscriber as any);
+                })
+            );
+        })
+    );
 
     profile = toSignal(this.profileRef$, { initialValue: null });
 

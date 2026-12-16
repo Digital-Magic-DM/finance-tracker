@@ -1,6 +1,7 @@
 import { Component, inject, output, input, computed, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
 import { AuthService } from '../../services/auth.service';
+import { DeviceSessionService } from '../../services/device-session.service';
 import { PwaService } from '../../services/pwa.service';
 import { ThemeService } from '../../services/theme.service';
 import { SectionVisibilityService } from '../../services/section-visibility.service';
@@ -25,6 +26,7 @@ interface NavItem {
 })
 export class SidebarComponent {
     private authService = inject(AuthService);
+    private deviceSession = inject(DeviceSessionService);
     public pwaService = inject(PwaService);
     public themeService = inject(ThemeService);
     private sectionVisibility = inject(SectionVisibilityService);
@@ -51,7 +53,8 @@ export class SidebarComponent {
             }));
     });
 
-    signOut() {
+    async signOut() {
+        await this.deviceSession.removeCurrentSession();
         this.authService.signOut().subscribe();
     }
 }

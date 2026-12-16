@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { DeviceSessionService } from '../../services/device-session.service';
 import { PinSecurityService } from '../../services/pin-security.service';
 import { AuthService } from '../../services/auth.service';
+import { McpAuthService } from '../../services/mcp-auth.service';
 
 @Component({
   selector: 'app-security-remediation-modal',
@@ -16,6 +17,7 @@ export class SecurityRemediationModalComponent {
   deviceService = inject(DeviceSessionService);
   pinSecurity = inject(PinSecurityService);
   authService = inject(AuthService);
+  private mcpAuth = inject(McpAuthService);
 
   readonly compromisedDevice = this.deviceService.compromisedDevice;
   readonly userEmail = computed(() => this.authService.firebaseUser()?.email || 'your email');
@@ -181,8 +183,12 @@ export class SecurityRemediationModalComponent {
     });
   }
 
-  revokeAllOtherDevices(): void {
-    this.deviceService.revokeAllOtherSessions();
+  async revokeAllOtherDevices(): Promise<void> {
+    await this.deviceService.revokeAllOtherSessions();
+    await this.mcpAuth.loadUserMcpAuth();
+    if (this.mcpAuth.status() === 'active') {
+      await this.mcpAuth.revokePersonalMcpKey();
+    }
   }
 
   close(): void {

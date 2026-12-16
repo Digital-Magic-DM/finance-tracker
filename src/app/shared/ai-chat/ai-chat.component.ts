@@ -345,11 +345,17 @@ export class AiChatComponent {
 
   formatMessage(text: string): string {
     if (!text) return '';
-    let formatted = text;
+    // Escape raw HTML entities first to prevent HTML/DOM injection before markdown formatting
+    let formatted = text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
     // Parse Headers (Stop at the first occurrence of ** to prevent flatline wall-of-text consumption)
-    formatted = formatted.replace(/(?:^|\s)### (.*?)(?=\*\*|<br|\n|$)/gim, '<h4>$1</h4>');
-    formatted = formatted.replace(/(?:^|\s)## (.*?)(?=\*\*|<br|\n|$)/gim, '<h3>$1</h3>');
-    formatted = formatted.replace(/(?:^|\s)# (.*?)(?=\*\*|<br|\n|$)/gim, '<h2>$1</h2>');
+    formatted = formatted.replace(/(?:^|\s)### (.*?)(?=\*\*|\n|$)/gim, '<h4>$1</h4>');
+    formatted = formatted.replace(/(?:^|\s)## (.*?)(?=\*\*|\n|$)/gim, '<h3>$1</h3>');
+    formatted = formatted.replace(/(?:^|\s)# (.*?)(?=\*\*|\n|$)/gim, '<h2>$1</h2>');
     // Parse Bold and Italics
     formatted = formatted.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
     formatted = formatted.replace(/(?<!\w)\*(.*?)\*(?!\w)/g, '<em>$1</em>');

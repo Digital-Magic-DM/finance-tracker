@@ -30,6 +30,13 @@ export const authRedirectGuard: CanActivateFn = async (_route, state) => {
 
     const user = await firstValueFrom(authService.user$);
     if (user) {
+        if (!authService.isEmailVerifiedUser(user)) {
+            if (state.url.startsWith('/login')) {
+                return true;
+            }
+            router.navigate(['/login'], { queryParams: { verify: '1' } });
+            return false;
+        }
         const hasPin = await pinSecurity.ensureLoaded(user.uid);
         if (hasPin) {
             router.navigate(['/app/dashboard']);

@@ -153,18 +153,34 @@ export class EmiComponent {
     customEmi: null,
   });
 
+  updateFormField<
+    K extends keyof ReturnType<typeof this.formModel>
+  >(key: K, value: ReturnType<typeof this.formModel>[K]): void {
+    const resetsCustomEmi =
+      key === 'principalAmount' ||
+      key === 'interestRate' ||
+      key === 'tenureYears' ||
+      key === 'tenureMonths' ||
+      key === 'tenureUnit';
+    this.formModel.update((m) => ({
+      ...m,
+      [key]: value,
+      ...(resetsCustomEmi ? { customEmi: null } : {}),
+    }));
+  }
+
   // Dynamic preview calculated for modal
   modalCalculatedEmi = computed(() => {
     const m = this.formModel();
-    const months = m.tenureUnit === 'years' ? m.tenureYears * 12 : m.tenureMonths;
-    if (m.customEmi && m.customEmi > 0) return m.customEmi;
-    return this.emiService.calculateEmi(m.principalAmount, m.interestRate, months);
+    const months = Math.max(1, Number(m.tenureUnit === 'years' ? m.tenureYears * 12 : m.tenureMonths) || 1);
+    if (m.customEmi && m.customEmi > 0) return Number(m.customEmi);
+    return this.emiService.calculateEmi(Number(m.principalAmount) || 0, Number(m.interestRate) || 0, months);
   });
 
   modalTotalPayable = computed(() => {
     const emi = this.modalCalculatedEmi();
     const m = this.formModel();
-    const months = m.tenureUnit === 'years' ? m.tenureYears * 12 : m.tenureMonths;
+    const months = Math.max(0, Number(m.tenureUnit === 'years' ? m.tenureYears * 12 : m.tenureMonths) || 0);
     return emi * months;
   });
 
@@ -395,7 +411,13 @@ export class EmiComponent {
       paidEmis: loan.paidEmis || 0,
       accountNumber: loan.accountNumber || '',
       notes: loan.notes || '',
-      customEmi: loan.emiAmount,
+      customEmi:
+        Math.abs(
+          loan.emiAmount -
+            this.emiService.calculateEmi(loan.principalAmount, loan.interestRate, loan.tenureMonths)
+        ) > 1
+          ? loan.emiAmount
+          : null,
     });
     this.showAddEditModal.set(true);
   }
@@ -410,13 +432,17 @@ export class EmiComponent {
       this.snackbar.show('Please specify the lender or bank', 'error');
       return;
     }
-    if (m.principalAmount <= 0) {
+    if ((Number(m.principalAmount) || 0) <= 0) {
       this.snackbar.show('Principal amount must be greater than zero', 'error');
       return;
     }
 
-    const tenureMonths = m.tenureUnit === 'years' ? m.tenureYears * 12 : m.tenureMonths;
-    const emi = m.customEmi && m.customEmi > 0 ? m.customEmi : this.modalCalculatedEmi();
+    const tenureMonths = m.tenureUnit === 'years' ? Number(m.tenureYears) * 12 : Number(m.tenureMonths);
+    if (!Number.isFinite(tenureMonths) || tenureMonths <= 0) {
+      this.snackbar.show('Loan tenure must be at least 1 month', 'error');
+      return;
+    }
+    const emi = m.customEmi && m.customEmi > 0 ? Number(m.customEmi) : this.modalCalculatedEmi();
 
     if (this.editingLoanId()) {
       await this.emiService.updateLoan(this.editingLoanId()!, {

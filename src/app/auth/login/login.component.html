@@ -48,6 +48,30 @@
         </div>
       }
 
+      @if (infoMessage()) {
+        <div class="error-msg animate-fade-in" style="background: rgba(16, 185, 129, 0.12); border-color: rgba(16, 185, 129, 0.35); color: #34d399;">
+          <span class="material-icons">mark_email_read</span>
+          <span>{{ infoMessage() }}</span>
+        </div>
+      }
+
+      @if (needsVerification()) {
+        <div class="auth-form">
+          <p class="subtitle" style="margin-bottom: 12px;">
+            Verify <strong>{{ verificationEmail() || 'your email' }}</strong> via the inbox link, then continue.
+          </p>
+          <button type="button" class="btn-main submit-btn" (click)="checkVerificationAndContinue()" [disabled]="loading()">
+            <span>I've Verified — Continue</span>
+          </button>
+          <button type="button" class="btn-link-toggle" style="margin-top: 8px;" (click)="resendVerification()" [disabled]="loading()">
+            Resend Verification Email
+          </button>
+          <button type="button" class="btn-link-toggle" style="margin-top: 4px; opacity: 0.75;" (click)="signOutUnverified()">
+            Use Another Account
+          </button>
+        </div>
+      } @else {
+
       <div class="auth-tabs">
         <button type="button" [class.active]="authMode === 'google'" (click)="setAuthMode('google')">
           <span class="tab-label">Google</span>
@@ -111,6 +135,7 @@
           </form>
         }
       </div>
+      }
 
       <p class="privacy-note">
         By signing in, you agree to our

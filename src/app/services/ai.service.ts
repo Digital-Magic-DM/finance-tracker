@@ -1,15 +1,32 @@
-import { Injectable, signal } from '@angular/core';
+import { Injectable, inject, signal } from '@angular/core';
+import { Auth } from '@angular/fire/auth';
 import { GoogleGenerativeAI } from '@google/generative-ai';
 
 @Injectable({ providedIn: 'root' })
 export class AiService {
+  private auth = inject(Auth, { optional: true });
   isChatOpen = signal(false);
   hasApiKey = signal(false);
 
   constructor() {
-    if (typeof localStorage !== 'undefined') {
-      this.hasApiKey.set(!!localStorage.getItem('fintracker_gemini_key'));
-    }
+    this.syncKeyState();
+    this.auth?.onAuthStateChanged(() => {
+      this.syncKeyState();
+    });
+  }
+
+  private getKeyStorageName(): string | null {
+    const uid = this.auth?.currentUser?.uid;
+    return uid ? `fintracker_gemini_key_${uid}` : null;
+  }
+
+  private getModelStorageName(): string | null {
+    const uid = this.auth?.currentUser?.uid;
+    return uid ? `fintracker_gemini_model_${uid}` : null;
+  }
+
+  private syncKeyState(): void {
+    this.hasApiKey.set(!!this.getApiKey());
   }
 
   toggleChat() {
@@ -21,34 +38,52 @@ export class AiService {
   }
 
   getApiKey(): string | null {
-    if (typeof localStorage !== 'undefined') {
-      return localStorage.getItem('fintracker_gemini_key');
+    if (typeof localStorage === 'undefined') return null;
+    const keyName = this.getKeyStorageName();
+    if (!keyName) return null;
+    try {
+      return localStorage.getItem(keyName);
+    } catch {
+      return null;
     }
-    return null;
   }
 
   setApiKey(key: string) {
-    if (typeof localStorage !== 'undefined') {
+    if (typeof localStorage === 'undefined') return;
+    const keyName = this.getKeyStorageName();
+    if (!keyName) return;
+    try {
       if (key) {
-        localStorage.setItem('fintracker_gemini_key', key);
+        localStorage.setItem(keyName, key);
         this.hasApiKey.set(true);
       } else {
-        localStorage.removeItem('fintracker_gemini_key');
+        localStorage.removeItem(keyName);
         this.hasApiKey.set(false);
       }
+    } catch {
+      // ignore storage quota errors
     }
   }
 
   getSavedModel(): string | null {
-    if (typeof localStorage !== 'undefined') {
-      return localStorage.getItem('fintracker_gemini_model');
+    if (typeof localStorage === 'undefined') return null;
+    const modelName = this.getModelStorageName();
+    if (!modelName) return null;
+    try {
+      return localStorage.getItem(modelName);
+    } catch {
+      return null;
     }
-    return null;
   }
 
   setSavedModel(model: string) {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('fintracker_gemini_model', model);
+    if (typeof localStorage === 'undefined') return;
+    const modelName = this.getModelStorageName();
+    if (!modelName) return;
+    try {
+      localStorage.setItem(modelName, model);
+    } catch {
+      // ignore storage quota errors
     }
   }
 

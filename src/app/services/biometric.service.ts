@@ -21,6 +21,27 @@ function base64ToBuffer(base64: string): ArrayBuffer {
     return bytes.buffer;
 }
 
+/** Converts an ASN.1 DER-encoded ECDSA P-256 signature to raw IEEE P1363 (r || s, 64 bytes) for WebCrypto. */
+function derEcdsaToP1363(der: Uint8Array): Uint8Array {
+    if (der.length < 8 || der[0] !== 0x30) return der;
+    let offset = 2;
+    if (der[1] & 0x80) offset = 2 + (der[1] & 0x7f);
+    if (der[offset] !== 0x02) return der;
+    const rLen = der[offset + 1];
+    const rBytes = der.slice(offset + 2, offset + 2 + rLen);
+    offset += 2 + rLen;
+    if (der[offset] !== 0x02) return der;
+    const sLen = der[offset + 1];
+    const sBytes = der.slice(offset + 2, offset + 2 + sLen);
+
+    const out = new Uint8Array(64);
+    const rTrim = rBytes.length > 32 ? rBytes.slice(rBytes.length - 32) : rBytes;
+    const sTrim = sBytes.length > 32 ? sBytes.slice(sBytes.length - 32) : sBytes;
+    out.set(rTrim, 32 - rTrim.length);
+    out.set(sTrim, 64 - sTrim.length);
+    return out;
+}
+
 @Injectable({
     providedIn: 'root'
 })
@@ -166,6 +187,17 @@ export class BiometricService {
             const credIdBase64 = bufferToBase64(credential.rawId);
             localStorage.setItem(`fintracker_biometric_cred_${user.uid}`, credIdBase64);
             localStorage.setItem(`fintracker_biometric_enabled_${user.uid}`, 'true');
+
+            // Store public key SPKI when browser exposes it for signature verification during unlock
+            const attResp = credential.response as AuthenticatorAttestationResponse;
+            if (typeof attResp.getPublicKey === 'function') {
+                const spki = attResp.getPublicKey();
+                const alg = typeof attResp.getPublicKeyAlgorithm === 'function' ? attResp.getPublicKeyAlgorithm() : -7;
+                if (spki) {
+                    localStorage.setItem(`fintracker_biometric_pub_${user.uid}`, bufferToBase64(spki));
+                    localStorage.setItem(`fintracker_biometric_alg_${user.uid}`, String(alg));
+                }
+            }
             this.isEnabled.set(true);
 
             // Sync with Firestore
@@ -225,6 +257,9 @@ export class BiometricService {
         }
 
         const credIdBase64 = localStorage.getItem(`fintracker_biometric_cred_${user.uid}`);
+        if (!credIdBase64) {
+            return { success: false, message: 'No biometric credential found for this device. Please unlock with PIN and re-enable fingerprint unlock.' };
+        }
         this.isPrompting.set(true);
 
         try {
@@ -234,27 +269,71 @@ export class BiometricService {
             const getOptions: PublicKeyCredentialRequestOptions = {
                 challenge,
                 timeout: 60000,
-                userVerification: 'required'
-            };
-
-            if (credIdBase64) {
-                getOptions.allowCredentials = [
+                userVerification: 'required',
+                allowCredentials: [
                     {
                         id: base64ToBuffer(credIdBase64),
                         type: 'public-key',
                         transports: ['internal']
                     }
-                ];
-            }
+                ]
+            };
 
             const assertion = await navigator.credentials.get({
                 publicKey: getOptions
-            });
+            }) as PublicKeyCredential | null;
 
-            if (assertion) {
-                return { success: true };
+            if (!assertion || assertion.type !== 'public-key') {
+                return { success: false, message: 'Biometric verification failed.' };
             }
-            return { success: false, message: 'Biometric verification failed.' };
+
+            const resp = assertion.response as AuthenticatorAssertionResponse;
+            const clientDataText = new TextDecoder().decode(resp.clientDataJSON);
+            const clientData = JSON.parse(clientDataText);
+            const expectedChallenge = btoa(String.fromCharCode(...challenge))
+                .replace(/\+/g, '-')
+                .replace(/\//g, '_')
+                .replace(/=+$/, '');
+
+            if (
+                clientData?.type !== 'webauthn.get' ||
+                clientData?.challenge !== expectedChallenge ||
+                clientData?.origin !== window.location.origin
+            ) {
+                return { success: false, message: 'Biometric challenge or origin verification failed.' };
+            }
+
+            const authData = new Uint8Array(resp.authenticatorData);
+            const flags = authData[32] ?? 0;
+            const userPresent = (flags & 0x01) !== 0;
+            const userVerified = (flags & 0x04) !== 0;
+            if (!userPresent || !userVerified) {
+                return { success: false, message: 'Device did not confirm user verification.' };
+            }
+
+            // If we have stored SPKI public key, verify cryptographic WebAuthn signature
+            const pubB64 = localStorage.getItem(`fintracker_biometric_pub_${user.uid}`);
+            const alg = Number(localStorage.getItem(`fintracker_biometric_alg_${user.uid}`) || '-7');
+            if (pubB64 && (alg === -7 || alg === -257)) {
+                const signedData = new Uint8Array(authData.length + 32);
+                signedData.set(authData, 0);
+                const clientHash = await crypto.subtle.digest('SHA-256', resp.clientDataJSON);
+                signedData.set(new Uint8Array(clientHash), authData.length);
+
+                const spkiBuf = base64ToBuffer(pubB64);
+                if (alg === -7) {
+                    const key = await crypto.subtle.importKey('spki', spkiBuf, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
+                    const rawSig = derEcdsaToP1363(new Uint8Array(resp.signature));
+                    const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, rawSig as BufferSource, signedData);
+                    if (!ok) return { success: false, message: 'Biometric cryptographic signature invalid.' };
+                } else {
+                    const key = await crypto.subtle.importKey('spki', spkiBuf, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
+                    const ok = await crypto.subtle.verify({ name: 'RSASSA-PKCS1-v1_5' }, key, resp.signature, signedData);
+                    if (!ok) return { success: false, message: 'Biometric cryptographic signature invalid.' };
+                }
+            }
+
+            return { success: true };
         } catch (err: any) {
             if (err.name === 'NotAllowedError' || err.name === 'AbortError') {
                 return { success: false, cancelled: true, message: 'Fingerprint scan was cancelled.' };

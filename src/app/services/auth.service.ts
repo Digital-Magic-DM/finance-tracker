@@ -2,12 +2,14 @@ import { Injectable, inject, computed, Injector, runInInjectionContext } from '@
 import {
     Auth,
     GoogleAuthProvider,
+    User,
     signInWithPopup,
     signOut,
     user,
     signInWithEmailAndPassword,
     createUserWithEmailAndPassword,
     updateProfile,
+    sendEmailVerification,
     sendPasswordResetEmail,
     updatePassword
 } from '@angular/fire/auth';
@@ -41,15 +43,55 @@ export class AuthService {
     signUpWithEmail(email: string, password: string, displayName: string): Observable<any> {
         return runInInjectionContext(this.injector, () => {
             return from(
-                createUserWithEmailAndPassword(this.auth, email, password).then((credential) => {
-                    return updateProfile(credential.user, { displayName }).then(() => credential);
+                createUserWithEmailAndPassword(this.auth, email, password).then(async (credential) => {
+                    await updateProfile(credential.user, { displayName });
+                    await sendEmailVerification(credential.user).catch(() => {});
+                    return credential;
                 })
             );
         });
     }
 
+    resendVerificationEmail(): Observable<void> {
+        return runInInjectionContext(this.injector, () => {
+            const current = this.auth.currentUser;
+            if (!current) {
+                return from(Promise.reject(new Error('Not authenticated.')));
+            }
+            return from(sendEmailVerification(current));
+        });
+    }
+
+    isEmailVerifiedUser(u: User | null | undefined): boolean {
+        if (!u) return false;
+        const usesPassword = u.providerData?.some((p) => p.providerId === 'password');
+        return !usesPassword || u.emailVerified === true;
+    }
+
     signOut(): Observable<void> {
         return runInInjectionContext(this.injector, () => {
+            try {
+                // Purge legacy unscoped local caches to prevent cross-account bleed
+                const legacyKeys = [
+                    'finance_tracker_sips_v2',
+                    'finance_tracker_sip_last_schedule_sync',
+                    'finance_tracker_emi_loans_v1',
+                    'finance_tracker_user_income_set',
+                    'finance_tracker_user_monthly_income',
+                    'finance_tracker_tax_regime',
+                    'finance_tracker_tax_slab_rate',
+                    'fintracker_goals_v1',
+                    'fintracker_gemini_key',
+                    'fintracker_gemini_model',
+                    'fintracker_visible_sections',
+                    'custom_analytics_configs',
+                ];
+                for (const key of legacyKeys) {
+                    localStorage.removeItem(key);
+                }
+            } catch {
+                // ignore storage errors
+            }
             return from(
                 signOut(this.auth).then(() => {
                     this.router.navigate(['/']);

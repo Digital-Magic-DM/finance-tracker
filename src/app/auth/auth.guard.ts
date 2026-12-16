@@ -15,6 +15,11 @@ export const authGuard: CanActivateFn = async () => {
         return false;
     }
 
+    if (!authService.isEmailVerifiedUser(user)) {
+        router.navigate(['/login'], { queryParams: { verify: '1' } });
+        return false;
+    }
+
     // Mandatory PIN Setup: ensure user cannot bypass PIN configuration
     const hasPin = await pinSecurity.ensureLoaded(user.uid);
     if (!hasPin) {

@@ -1003,7 +1003,7 @@
               class="form-control"
               placeholder="e.g. HDFC Home Loan, Nexon EV Car Loan, MacBook No-Cost EMI"
               [ngModel]="formModel().name"
-              (ngModelChange)="formModel().name = $event"
+              (ngModelChange)="updateFormField('name', $event)"
             />
           </div>
 
@@ -1015,7 +1015,7 @@
               class="form-control"
               placeholder="e.g. HDFC Bank, SBI, ICICI, Bajaj Finserv"
               [ngModel]="formModel().lender"
-              (ngModelChange)="formModel().lender = $event"
+              (ngModelChange)="updateFormField('lender', $event)"
             />
           </div>
 
@@ -1026,7 +1026,7 @@
               appCustomSelect
               class="form-control"
               [ngModel]="formModel().loanType"
-              (ngModelChange)="formModel().loanType = $event">
+              (ngModelChange)="updateFormField('loanType', $event)">
               @for (cat of loanCategories; track cat) {
                 <option [value]="cat">{{ LOAN_CONFIG[cat].label }}</option>
               }
@@ -1041,7 +1041,7 @@
               class="form-control"
               placeholder="e.g. 2500000"
               [ngModel]="formModel().principalAmount"
-              (ngModelChange)="formModel().principalAmount = $event"
+              (ngModelChange)="updateFormField('principalAmount', +$event)"
               min="1000"
             />
           </div>
@@ -1054,7 +1054,7 @@
               class="form-control"
               placeholder="e.g. 8.5 (or 0 for No-Cost EMI)"
               [ngModel]="formModel().interestRate"
-              (ngModelChange)="formModel().interestRate = $event"
+              (ngModelChange)="updateFormField('interestRate', +$event)"
               step="0.05"
               min="0"
               max="40"
@@ -1069,11 +1069,11 @@
                 <button
                   type="button"
                   [class.active]="formModel().tenureUnit === 'years'"
-                  (click)="formModel().tenureUnit = 'years'">Years</button>
+                  (click)="updateFormField('tenureUnit', 'years')">Years</button>
                 <button
                   type="button"
                   [class.active]="formModel().tenureUnit === 'months'"
-                  (click)="formModel().tenureUnit = 'months'">Months</button>
+                  (click)="updateFormField('tenureUnit', 'months')">Months</button>
               </div>
             </div>
             @if (formModel().tenureUnit === 'years') {
@@ -1082,7 +1082,7 @@
                 class="form-control"
                 placeholder="Years (e.g. 20)"
                 [ngModel]="formModel().tenureYears"
-                (ngModelChange)="formModel().tenureYears = $event"
+                (ngModelChange)="updateFormField('tenureYears', +$event)"
                 min="1"
                 max="35"
               />
@@ -1092,7 +1092,7 @@
                 class="form-control"
                 placeholder="Months (e.g. 60)"
                 [ngModel]="formModel().tenureMonths"
-                (ngModelChange)="formModel().tenureMonths = $event"
+                (ngModelChange)="updateFormField('tenureMonths', +$event)"
                 min="1"
                 max="420"
               />
@@ -1107,7 +1107,7 @@
               class="form-control"
               placeholder="Day (1-28)"
               [ngModel]="formModel().dueDay"
-              (ngModelChange)="formModel().dueDay = $event"
+              (ngModelChange)="updateFormField('dueDay', +$event)"
               min="1"
               max="28"
             />
@@ -1120,7 +1120,7 @@
               type="date"
               class="form-control"
               [ngModel]="formModel().startDate"
-              (ngModelChange)="formModel().startDate = $event"
+              (ngModelChange)="updateFormField('startDate', $event)"
             />
           </div>
 
@@ -1132,7 +1132,7 @@
               class="form-control"
               placeholder="0"
               [ngModel]="formModel().paidEmis"
-              (ngModelChange)="formModel().paidEmis = $event"
+              (ngModelChange)="updateFormField('paidEmis', +$event)"
               min="0"
             />
           </div>
@@ -1145,7 +1145,7 @@
               class="form-control"
               placeholder="e.g. HL-8491028401"
               [ngModel]="formModel().accountNumber"
-              (ngModelChange)="formModel().accountNumber = $event"
+              (ngModelChange)="updateFormField('accountNumber', $event)"
             />
           </div>
 
@@ -1157,7 +1157,7 @@
               class="form-control"
               placeholder="e.g. Prepayment allowed, zero foreclosure fee"
               [ngModel]="formModel().notes"
-              (ngModelChange)="formModel().notes = $event"
+              (ngModelChange)="updateFormField('notes', $event)"
             />
           </div>
         </div>
