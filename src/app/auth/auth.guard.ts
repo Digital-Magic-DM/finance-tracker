@@ -2,11 +2,13 @@ import { inject } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { AuthService } from '../services/auth.service';
 import { PinSecurityService } from '../services/pin-security.service';
+import { BiometricService } from '../services/biometric.service';
 import { firstValueFrom } from 'rxjs';
 
 export const authGuard: CanActivateFn = async () => {
     const authService = inject(AuthService);
     const pinSecurity = inject(PinSecurityService);
+    const biometricService = inject(BiometricService);
     const router = inject(Router);
 
     const user = await firstValueFrom(authService.user$);
@@ -26,6 +28,9 @@ export const authGuard: CanActivateFn = async () => {
         router.navigate(['/setup-pin']);
         return false;
     }
+
+    // Pre-warm biometric capability & enrollment state before PinLock mounts
+    void biometricService.ensureReady(user.uid);
 
     return true;
 };

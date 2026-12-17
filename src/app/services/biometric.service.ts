@@ -2,6 +2,7 @@ import { Injectable, inject, signal } from '@angular/core';
 import { Auth } from '@angular/fire/auth';
 import { Firestore, doc, setDoc, getDoc } from '@angular/fire/firestore';
 import { SnackbarService } from './snackbar.service';
+import { isGestureBlockedWebAuthnError, isMobileBrowserDevice } from '../shared/utils/biometric.util';
 
 function bufferToBase64(buffer: ArrayBuffer): string {
     const bytes = new Uint8Array(buffer);
@@ -54,80 +55,151 @@ export class BiometricService {
     readonly isAvailable = signal<boolean>(false);
     readonly isEnabled = signal<boolean>(false);
     readonly isPrompting = signal<boolean>(false);
+    readonly isMobileDevice = signal<boolean>(isMobileBrowserDevice());
+
+    private availabilityChecked = false;
+    private availabilityPromise: Promise<boolean> | null = null;
+    private loadPromiseMap = new Map<string, Promise<void>>();
+
+    private safeGetLocal(key: string): string | null {
+        try {
+            return localStorage.getItem(key);
+        } catch {
+            return null;
+        }
+    }
+
+    private safeSetLocal(key: string, val: string): void {
+        try {
+            localStorage.setItem(key, val);
+        } catch {
+            // ignore storage access errors in private browsing
+        }
+    }
 
     constructor() {
-        this.checkAvailability();
+        const currentUser = this.auth.currentUser;
+        if (currentUser) {
+            this.hydrateLocalState(currentUser.uid);
+        }
+        void this.checkAvailability();
         this.auth.onAuthStateChanged((user) => {
             if (user) {
-                this.loadBiometricState(user.uid);
+                this.hydrateLocalState(user.uid);
+                void this.loadBiometricState(user.uid);
             } else {
                 this.isEnabled.set(false);
+                this.loadPromiseMap.clear();
             }
         });
+    }
+
+    private hydrateLocalState(uid: string): boolean {
+        const localEnabled = this.safeGetLocal(`fintracker_biometric_enabled_${uid}`) === 'true';
+        const hasLocalCred = !!this.safeGetLocal(`fintracker_biometric_cred_${uid}`);
+        const enabled = localEnabled && hasLocalCred;
+        this.isEnabled.set(enabled);
+        return enabled;
+    }
+
+    /**
+     * Ensures hardware biometric availability and user preference state have finished resolving.
+     */
+    async ensureReady(uid?: string): Promise<{ available: boolean; enabled: boolean }> {
+        const targetUid = uid || this.auth.currentUser?.uid;
+        if (targetUid) {
+            this.hydrateLocalState(targetUid);
+        }
+
+        const [available] = await Promise.all([
+            this.availabilityChecked ? Promise.resolve(this.isAvailable()) : this.checkAvailability(),
+            targetUid ? this.loadBiometricState(targetUid) : Promise.resolve(),
+        ]);
+
+        return { available, enabled: this.isEnabled() };
     }
 
     /**
      * Check if device has hardware platform biometric authenticator (Fingerprint, TouchID, FaceID)
      */
     async checkAvailability(): Promise<boolean> {
+        if (this.availabilityPromise) return this.availabilityPromise;
         if (typeof window === 'undefined') return false;
 
-        const isSecure = window.isSecureContext || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-        if (!isSecure) {
-            this.isSupported.set(false);
-            this.isAvailable.set(false);
-            return false;
-        }
+        this.availabilityPromise = (async () => {
+            const isSecure = window.isSecureContext || window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+            if (!isSecure) {
+                this.isSupported.set(false);
+                this.isAvailable.set(false);
+                this.availabilityChecked = true;
+                return false;
+            }
 
-        const hasWebAuthn = !!window.PublicKeyCredential &&
-            typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function';
+            const hasWebAuthn = !!window.PublicKeyCredential &&
+                typeof window.PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable === 'function';
 
-        this.isSupported.set(hasWebAuthn);
+            this.isSupported.set(hasWebAuthn);
 
-        if (!hasWebAuthn) {
-            this.isAvailable.set(false);
-            return false;
-        }
+            if (!hasWebAuthn) {
+                this.isAvailable.set(false);
+                this.availabilityChecked = true;
+                return false;
+            }
 
-        try {
-            const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
-            this.isAvailable.set(available);
-            return available;
-        } catch (e) {
-            console.warn('[BiometricService] Platform authenticator check error:', e);
-            this.isAvailable.set(false);
-            return false;
-        }
+            try {
+                const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable();
+                this.isAvailable.set(available);
+                this.availabilityChecked = true;
+                return available;
+            } catch (e) {
+                console.warn('[BiometricService] Platform authenticator check error:', e);
+                this.isAvailable.set(false);
+                this.availabilityChecked = true;
+                return false;
+            } finally {
+                this.availabilityPromise = null;
+            }
+        })();
+
+        return this.availabilityPromise;
     }
 
     /**
      * Load user biometric preference from localStorage and Firestore
      */
-    async loadBiometricState(uid: string) {
-        const localEnabled = localStorage.getItem(`fintracker_biometric_enabled_${uid}`) === 'true';
-        this.isEnabled.set(localEnabled);
+    async loadBiometricState(uid: string): Promise<void> {
+        this.hydrateLocalState(uid);
+        if (this.loadPromiseMap.has(uid)) {
+            return this.loadPromiseMap.get(uid)!;
+        }
 
-        // Also check if remote Firestore has preference
-        try {
-            const secDocRef = doc(this.firestore, `users/${uid}/settings/security`);
-            const snap = await getDoc(secDocRef);
-            if (snap.exists()) {
-                const data = snap.data();
-                if (typeof data['biometricEnabled'] === 'boolean') {
-                    // If local credential ID exists, sync preference
-                    const hasLocalCred = !!localStorage.getItem(`fintracker_biometric_cred_${uid}`);
-                    if (data['biometricEnabled'] && hasLocalCred) {
-                        this.isEnabled.set(true);
-                        localStorage.setItem(`fintracker_biometric_enabled_${uid}`, 'true');
-                    } else if (!data['biometricEnabled']) {
-                        this.isEnabled.set(false);
-                        localStorage.setItem(`fintracker_biometric_enabled_${uid}`, 'false');
+        const task = (async () => {
+            try {
+                const secDocRef = doc(this.firestore, `users/${uid}/settings/security`);
+                const snap = await getDoc(secDocRef);
+                if (snap.exists()) {
+                    const data = snap.data();
+                    if (typeof data['biometricEnabled'] === 'boolean') {
+                        // Sync preference only if this device still holds a registered credential
+                        const hasLocalCred = !!this.safeGetLocal(`fintracker_biometric_cred_${uid}`);
+                        if (data['biometricEnabled'] && hasLocalCred) {
+                            this.isEnabled.set(true);
+                            this.safeSetLocal(`fintracker_biometric_enabled_${uid}`, 'true');
+                        } else if (!data['biometricEnabled']) {
+                            this.isEnabled.set(false);
+                            this.safeSetLocal(`fintracker_biometric_enabled_${uid}`, 'false');
+                        }
                     }
                 }
+            } catch {
+                // Offline fallback is fine
+            } finally {
+                this.loadPromiseMap.delete(uid);
             }
-        } catch {
-            // Offline fallback is fine
-        }
+        })();
+
+        this.loadPromiseMap.set(uid, task);
+        return task;
     }
 
     /**
@@ -185,8 +257,8 @@ export class BiometricService {
             }
 
             const credIdBase64 = bufferToBase64(credential.rawId);
-            localStorage.setItem(`fintracker_biometric_cred_${user.uid}`, credIdBase64);
-            localStorage.setItem(`fintracker_biometric_enabled_${user.uid}`, 'true');
+            this.safeSetLocal(`fintracker_biometric_cred_${user.uid}`, credIdBase64);
+            this.safeSetLocal(`fintracker_biometric_enabled_${user.uid}`, 'true');
 
             // Store public key SPKI when browser exposes it for signature verification during unlock
             const attResp = credential.response as AuthenticatorAttestationResponse;
@@ -194,8 +266,8 @@ export class BiometricService {
                 const spki = attResp.getPublicKey();
                 const alg = typeof attResp.getPublicKeyAlgorithm === 'function' ? attResp.getPublicKeyAlgorithm() : -7;
                 if (spki) {
-                    localStorage.setItem(`fintracker_biometric_pub_${user.uid}`, bufferToBase64(spki));
-                    localStorage.setItem(`fintracker_biometric_alg_${user.uid}`, String(alg));
+                    this.safeSetLocal(`fintracker_biometric_pub_${user.uid}`, bufferToBase64(spki));
+                    this.safeSetLocal(`fintracker_biometric_alg_${user.uid}`, String(alg));
                 }
             }
             this.isEnabled.set(true);
@@ -230,7 +302,7 @@ export class BiometricService {
     async disableBiometrics(): Promise<void> {
         const user = this.auth.currentUser;
         if (user) {
-            localStorage.setItem(`fintracker_biometric_enabled_${user.uid}`, 'false');
+            this.safeSetLocal(`fintracker_biometric_enabled_${user.uid}`, 'false');
             try {
                 const secDocRef = doc(this.firestore, `users/${user.uid}/settings/security`);
                 await setDoc(secDocRef, {
@@ -248,7 +320,7 @@ export class BiometricService {
     /**
      * Authenticate user with their fingerprint / platform biometrics
      */
-    async authenticate(): Promise<{ success: boolean; message?: string; cancelled?: boolean }> {
+    async authenticate(): Promise<{ success: boolean; message?: string; cancelled?: boolean; requiresUserGesture?: boolean }> {
         const user = this.auth.currentUser;
         if (!user) return { success: false, message: 'Not authenticated.' };
 
@@ -256,11 +328,17 @@ export class BiometricService {
             return { success: false, message: 'Fingerprint unlock is not enabled.' };
         }
 
-        const credIdBase64 = localStorage.getItem(`fintracker_biometric_cred_${user.uid}`);
+        const credIdBase64 = this.safeGetLocal(`fintracker_biometric_cred_${user.uid}`);
         if (!credIdBase64) {
             return { success: false, message: 'No biometric credential found for this device. Please unlock with PIN and re-enable fingerprint unlock.' };
         }
         this.isPrompting.set(true);
+
+        const navWithActivation = typeof navigator !== 'undefined'
+            ? (navigator as Navigator & { userActivation?: { isActive?: boolean } })
+            : undefined;
+        const hadUserActivation = navWithActivation?.userActivation?.isActive ?? false;
+        const promptStartMs = Date.now();
 
         try {
             const challenge = new Uint8Array(32);
@@ -312,8 +390,8 @@ export class BiometricService {
             }
 
             // If we have stored SPKI public key, verify cryptographic WebAuthn signature
-            const pubB64 = localStorage.getItem(`fintracker_biometric_pub_${user.uid}`);
-            const alg = Number(localStorage.getItem(`fintracker_biometric_alg_${user.uid}`) || '-7');
+            const pubB64 = this.safeGetLocal(`fintracker_biometric_pub_${user.uid}`);
+            const alg = Number(this.safeGetLocal(`fintracker_biometric_alg_${user.uid}`) || '-7');
             if (pubB64 && (alg === -7 || alg === -257)) {
                 const signedData = new Uint8Array(authData.length + 32);
                 signedData.set(authData, 0);
@@ -335,11 +413,20 @@ export class BiometricService {
 
             return { success: true };
         } catch (err: any) {
-            if (err.name === 'NotAllowedError' || err.name === 'AbortError') {
+            const elapsedMs = Date.now() - promptStartMs;
+            if (isGestureBlockedWebAuthnError(err?.name, hadUserActivation, elapsedMs)) {
+                return {
+                    success: false,
+                    cancelled: true,
+                    requiresUserGesture: true,
+                    message: 'Tap anywhere above the keypad or tap Fingerprint to verify.',
+                };
+            }
+            if (err?.name === 'NotAllowedError' || err?.name === 'AbortError') {
                 return { success: false, cancelled: true, message: 'Fingerprint scan was cancelled.' };
             }
             console.warn('[BiometricService] Authentication error:', err);
-            return { success: false, message: err.message || 'Biometric authentication failed.' };
+            return { success: false, message: err?.message || 'Biometric authentication failed.' };
         } finally {
             this.isPrompting.set(false);
         }

@@ -1,4 +1,4 @@
-<div class="pin-lock-overlay">
+<div class="pin-lock-overlay" (click)="onLockOverlayClick($event)">
   <div class="pin-lock-modal" [class.shake]="shakeError()">
     <!-- Branding -->
     <div class="pin-brand">
@@ -27,9 +27,22 @@
 
     <!-- Quick Biometric Unlock Button (If enabled) -->
     @if (biometric.isAvailable() && biometric.isEnabled()) {
-      <button type="button" class="biometric-quick-btn" (click)="triggerBiometricUnlock()">
+      <button
+        type="button"
+        class="biometric-quick-btn"
+        [class.gesture-ready]="awaitingBiometricGesture()"
+        [disabled]="biometric.isPrompting() || isVerifying()"
+        (click)="triggerBiometricUnlock()">
         <span class="material-icons">fingerprint</span>
-        <span>Unlock with Fingerprint</span>
+        <span>
+          @if (biometric.isPrompting()) {
+            Scanning Fingerprint...
+          } @else if (awaitingBiometricGesture()) {
+            Tap Anywhere to Scan Fingerprint
+          } @else {
+            Unlock with Fingerprint
+          }
+        </span>
       </button>
     }
 

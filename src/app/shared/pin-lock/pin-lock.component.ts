@@ -1,9 +1,10 @@
-import { Component, computed, inject, signal, HostListener, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { Component, computed, inject, signal, HostListener, OnInit, ChangeDetectionStrategy, effect, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { PinSecurityService } from '../../services/pin-security.service';
 import { AuthService } from '../../services/auth.service';
 import { BiometricService } from '../../services/biometric.service';
 import { DeviceSessionService } from '../../services/device-session.service';
+import { shouldAutoPromptBiometric } from '../utils/biometric.util';
 
 @Component({
     selector: 'app-pin-lock',
@@ -24,6 +25,10 @@ export class PinLockComponent implements OnInit {
     isVerifying = signal<boolean>(false);
     showForgotModal = signal<boolean>(false);
     shakeError = signal<boolean>(false);
+    awaitingBiometricGesture = signal<boolean>(false);
+
+    private autoPromptAttempted = false;
+    private autoPromptQueued = false;
 
     readonly maxDigits = 6;
     readonly dotSlots = computed(() => {
@@ -33,21 +38,82 @@ export class PinLockComponent implements OnInit {
         return Array.from({ length: count }, (_, i) => i + 1);
     });
 
+    constructor() {
+        effect(() => {
+            const locked = this.pinSecurity.isLocked();
+            const available = this.biometric.isAvailable();
+            const enabled = this.biometric.isEnabled();
+            const showForgot = this.showForgotModal();
+
+            if (!locked) {
+                this.autoPromptAttempted = false;
+                this.autoPromptQueued = false;
+                untracked(() => this.awaitingBiometricGesture.set(false));
+                return;
+            }
+
+            if (available && enabled && !showForgot && !this.autoPromptAttempted && !this.autoPromptQueued) {
+                this.autoPromptQueued = true;
+                queueMicrotask(() => {
+                    this.autoPromptQueued = false;
+                    void this.tryAutoTriggerBiometric();
+                });
+            }
+        });
+    }
+
     ngOnInit() {
-        // If fingerprint / biometric authentication is enabled, prompt user automatically
-        if (this.biometric.isAvailable() && this.biometric.isEnabled()) {
-            setTimeout(() => {
-                this.triggerBiometricUnlock();
-            }, 350);
+        const uid = this.authService.getCurrentUser()?.uid;
+        void this.biometric.ensureReady(uid).then(() => {
+            void this.tryAutoTriggerBiometric();
+        });
+    }
+
+    @HostListener('window:focus')
+    @HostListener('document:visibilitychange')
+    onWindowActive() {
+        if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+            void this.tryAutoTriggerBiometric();
         }
+    }
+
+    private async tryAutoTriggerBiometric() {
+        const isVisible = typeof document === 'undefined' || document.visibilityState === 'visible';
+        const isFocused = typeof document === 'undefined' || typeof document.hasFocus !== 'function' || document.hasFocus();
+
+        const ready = shouldAutoPromptBiometric({
+            isLocked: this.pinSecurity.isLocked(),
+            isAvailable: this.biometric.isAvailable(),
+            isEnabled: this.biometric.isEnabled(),
+            isPrompting: this.biometric.isPrompting(),
+            isVerifying: this.isVerifying(),
+            showForgotModal: this.showForgotModal(),
+            autoPromptAttempted: this.autoPromptAttempted,
+            isDocumentVisible: isVisible,
+            isDocumentFocused: isFocused,
+        });
+
+        if (!ready) return;
+        await this.triggerBiometricUnlock();
+    }
+
+    onLockOverlayClick(event: MouseEvent) {
+        if (!this.awaitingBiometricGesture() || this.showForgotModal()) return;
+        const target = event.target as HTMLElement | null;
+        if (!target || target.closest('button, a, input')) return;
+        void this.triggerBiometricUnlock();
     }
 
     async triggerBiometricUnlock() {
         if (this.isVerifying() || this.biometric.isPrompting()) return;
+        this.autoPromptAttempted = true;
         this.error.set('');
+        this.awaitingBiometricGesture.set(false);
         const res = await this.biometric.authenticate();
         if (res.success) {
             this.pinSecurity.unlockWithBiometric();
+        } else if (res.requiresUserGesture && this.biometric.isMobileDevice()) {
+            this.awaitingBiometricGesture.set(true);
         } else if (!res.cancelled && res.message) {
             this.error.set(res.message);
         }
@@ -72,6 +138,7 @@ export class PinLockComponent implements OnInit {
 
     appendDigit(digit: string) {
         if (this.isVerifying()) return;
+        this.awaitingBiometricGesture.set(false);
         const lockSecs = this.pinSecurity.getLockoutRemainingSeconds();
         if (lockSecs > 0) {
             this.error.set(`Too many failed attempts. Try again in ${lockSecs}s.`);
