@@ -1,4 +1,4 @@
-import { Component, EventEmitter, HostListener, Input, Output, inject, signal, computed, OnInit } from '@angular/core';
+import { Component, EventEmitter, HostListener, Input, Output, inject, signal, computed, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { 
@@ -18,7 +18,8 @@ import { CustomSelectDirective } from '../../../shared/ui';
     standalone: true,
     imports: [CommonModule, FormsModule, DynamicChartComponent, CustomSelectDirective],
     templateUrl: './custom-analytics-builder.component.html',
-    styleUrl: './custom-analytics-builder.component.scss'
+    styleUrl: './custom-analytics-builder.component.scss',
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CustomAnalyticsBuilderComponent implements OnInit {
     @Input() editConfig?: CustomChartConfig | null = null;

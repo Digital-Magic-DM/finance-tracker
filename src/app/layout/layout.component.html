@@ -61,7 +61,9 @@
     </nav>
 
     <!-- AI Assistant Overlay -->
-    <app-ai-chat></app-ai-chat>
+    @defer (on idle) {
+      <app-ai-chat></app-ai-chat>
+    }
 
     <!-- Security Remediation Modal (Triggered on unknown device login / Not Me) -->
     @if (deviceSessionService.isRemediationModalOpen()) {

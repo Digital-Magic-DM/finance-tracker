@@ -981,7 +981,7 @@
 <!-- ── 1. ADD / EDIT LOAN MODAL ── -->
 @if (showAddEditModal()) {
   <div class="modal-overlay" (click)="closeAddEditModal()">
-    <div class="modal-box modal-lg" (click)="$event.stopPropagation()">
+    <div class="modal-box modal-lg" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div class="header-icon-box">
           <span class="material-icons">{{ editingLoanId() ? 'edit_note' : 'add_card' }}</span>
@@ -1193,7 +1193,7 @@
 <!-- ── 2. AMORTIZATION SCHEDULE MODAL ── -->
 @if (showAmortizationModal() && selectedLoanForSchedule(); as loan) {
   <div class="modal-overlay" (click)="closeSchedule()">
-    <div class="modal-box modal-xl" (click)="$event.stopPropagation()">
+    <div class="modal-box modal-xl" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div class="header-icon-box" style="color: #3b82f6; background: rgba(59, 130, 246, 0.1);">
           <span class="material-icons">calendar_month</span>
@@ -1321,7 +1321,7 @@
 <!-- ── 3. PREPAYMENT SIMULATION MODAL ── -->
 @if (showPrepaymentModal() && selectedLoanForPrepayment(); as loan) {
   <div class="modal-overlay" (click)="closePrepaymentModal()">
-    <div class="modal-box" (click)="$event.stopPropagation()">
+    <div class="modal-box" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div class="header-icon-box" style="color: #10b981; background: rgba(16, 185, 129, 0.1);">
           <span class="material-icons">savings</span>
@@ -1448,7 +1448,7 @@
 <!-- ═══════════════════════ 4. EDIT MONTHLY INCOME (FOIR) MODAL ═══════════════════════ -->
 @if (showEditIncomeModal()) {
   <div class="modal-overlay" (click)="closeEditIncomeModal()">
-    <div class="modal-box modal-sm" (click)="$event.stopPropagation()">
+    <div class="modal-box modal-sm" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div class="header-icon-box" style="background: rgba(16, 185, 129, 0.1); color: #10b981;">
           <span class="material-icons">payments</span>

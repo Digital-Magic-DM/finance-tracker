@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed } from '@angular/core';
+import { Component, inject, signal, computed, ChangeDetectionStrategy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { DeviceSessionService } from '../../services/device-session.service';
@@ -11,7 +11,8 @@ import { McpAuthService } from '../../services/mcp-auth.service';
   standalone: true,
   imports: [CommonModule, FormsModule],
   templateUrl: './security-remediation-modal.component.html',
-  styleUrl: './security-remediation-modal.component.scss'
+  styleUrl: './security-remediation-modal.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SecurityRemediationModalComponent {
   deviceService = inject(DeviceSessionService);
@@ -188,6 +189,13 @@ export class SecurityRemediationModalComponent {
     await this.mcpAuth.loadUserMcpAuth();
     if (this.mcpAuth.status() === 'active') {
       await this.mcpAuth.revokePersonalMcpKey();
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey(): void {
+    if (this.deviceService.isRemediationModalOpen()) {
+      this.close();
     }
   }
 

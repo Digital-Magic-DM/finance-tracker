@@ -28,7 +28,6 @@ import { EmiService } from '../../services/emi.service';
 import { SipService } from '../../services/sip.service';
 import { SectionVisibilityService } from '../../services/section-visibility.service';
 import { getAssetInrCost, getAssetInrDayGain, getAssetInrValue } from '../../shared/utils/portfolio-summary.util';
-import quotesDataFile from '../../../assets/quotes.json';
 
 @Component({
     selector: 'app-dashboard',
@@ -71,6 +70,7 @@ export class DashboardComponent {
     isRefreshing = signal(false);
     lastRefreshed = signal<string | null>(null);
     quoteOffset = signal(0);
+    private quotesData = signal<any>(null);
     hideAmounts = signal<boolean>(this.readHideAmountsPref());
 
     private readHideAmountsPref(): boolean {
@@ -108,7 +108,8 @@ export class DashboardComponent {
     }
 
     dailyQuote = computed(() => {
-        const data: any = quotesDataFile;
+        const data: any = this.quotesData();
+        if (!data) return null;
 
         const val = this.totalGainPct();
         let currentLevel: any = null;
@@ -453,6 +454,9 @@ export class DashboardComponent {
     private hasTriggeredInitialSnapshot = false;
 
     constructor() {
+        import('../../../assets/quotes.json')
+            .then((mod) => this.quotesData.set((mod as any).default ?? mod))
+            .catch(() => {});
         effect(() => {
             const list = this.assets();
             if (list.length > 0 && !this.hasTriggeredInitialSnapshot) {

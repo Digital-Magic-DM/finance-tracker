@@ -9,20 +9,25 @@ import { CommonModule } from '@angular/common';
   template: `
     @if (isOpen()) {
       <div class="modal-overlay" (click)="onBackdropClick()">
-        <div class="modal delete-modal" (click)="$event.stopPropagation()">
+        <div
+          class="modal delete-modal"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="confirm-delete-modal-title"
+          (click)="$event.stopPropagation()">
           <div class="modal-header delete-modal-header">
             <div class="warning-title-wrap">
               <div class="warning-icon-badge">
                 <span class="material-icons warning-icon">delete_sweep</span>
               </div>
               <div>
-                <h3>{{ title() }}</h3>
+                <h3 id="confirm-delete-modal-title">{{ title() }}</h3>
                 <p class="subtitle">
                   {{ itemCount() === 1 ? ('1 ' + itemLabel() + ' selected for deletion') : (itemCount() + ' ' + itemLabel() + 's selected for deletion') }}
                 </p>
               </div>
             </div>
-            <button type="button" class="btn-icon" (click)="onCancel()" [disabled]="deleting()" title="Close">
+            <button type="button" class="btn-icon" (click)="onCancel()" [disabled]="deleting()" title="Close" aria-label="Close modal">
               <span class="material-icons">close</span>
             </button>
           </div>
@@ -70,26 +75,26 @@ import { CommonModule } from '@angular/common';
     .modal-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(0, 0, 0, 0.7);
+      background: rgba(0, 0, 0, 0.65);
       backdrop-filter: blur(6px);
       display: flex;
       align-items: center;
       justify-content: center;
-      z-index: 1000;
+      z-index: var(--z-modal, 10000);
       padding: 16px;
       animation: fadeIn 0.18s ease-out;
     }
 
     .delete-modal {
-      background: var(--bg-card, #121824);
-      border: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
       border-radius: var(--radius-lg, 16px);
       width: 100%;
       max-width: 520px;
       max-height: 90vh;
       display: flex;
       flex-direction: column;
-      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.5);
+      box-shadow: var(--shadow-lg, 0 20px 40px rgba(0, 0, 0, 0.35));
       animation: scaleIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
       overflow: hidden;
     }
@@ -99,7 +104,7 @@ import { CommonModule } from '@angular/common';
       align-items: center;
       justify-content: space-between;
       padding: 16px 20px;
-      border-bottom: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
+      border-bottom: 1px solid var(--border-color);
 
       .warning-title-wrap {
         display: flex;
@@ -118,7 +123,7 @@ import { CommonModule } from '@angular/common';
 
           .warning-icon {
             font-size: 20px;
-            color: #ef4444;
+            color: var(--accent-danger, #ef4444);
           }
         }
 
@@ -126,13 +131,13 @@ import { CommonModule } from '@angular/common';
           margin: 0;
           font-size: 16px;
           font-weight: 700;
-          color: var(--text-primary, #f8fafc);
+          color: var(--text-primary);
         }
 
         .subtitle {
           margin: 2px 0 0;
           font-size: 12px;
-          color: var(--text-muted, #94a3b8);
+          color: var(--text-muted);
         }
       }
 
@@ -145,12 +150,12 @@ import { CommonModule } from '@angular/common';
         border-radius: 8px;
         background: transparent;
         border: none;
-        color: var(--text-muted, #94a3b8);
+        color: var(--text-muted);
         cursor: pointer;
 
         &:hover:not(:disabled) {
-          background: rgba(255, 255, 255, 0.08);
-          color: var(--text-primary, #f8fafc);
+          background: var(--bg-card-hover);
+          color: var(--text-primary);
         }
       }
     }
@@ -173,7 +178,7 @@ import { CommonModule } from '@angular/common';
 
       .callout-icon {
         font-size: 20px;
-        color: #ef4444;
+        color: var(--accent-danger, #ef4444);
         flex-shrink: 0;
         margin-top: 1px;
       }
@@ -181,7 +186,7 @@ import { CommonModule } from '@angular/common';
       .callout-heading {
         font-size: 13px;
         font-weight: 700;
-        color: #ef4444;
+        color: var(--accent-danger, #ef4444);
         margin-bottom: 2px;
         text-transform: uppercase;
         letter-spacing: 0.3px;
@@ -190,7 +195,7 @@ import { CommonModule } from '@angular/common';
       .callout-desc {
         font-size: 12px;
         line-height: 1.45;
-        color: var(--text-secondary, #cbd5e1);
+        color: var(--text-secondary);
       }
     }
 
@@ -200,8 +205,8 @@ import { CommonModule } from '@angular/common';
       justify-content: flex-end;
       gap: 10px;
       padding: 14px 20px;
-      border-top: 1px solid var(--border-color, rgba(255, 255, 255, 0.08));
-      background: rgba(0, 0, 0, 0.15);
+      border-top: 1px solid var(--border-color);
+      background: var(--bg-secondary);
 
       .btn {
         padding: 8px 18px;
@@ -217,12 +222,12 @@ import { CommonModule } from '@angular/common';
 
       .btn-ghost {
         background: transparent;
-        border: 1px solid var(--border-color, rgba(255, 255, 255, 0.1));
-        color: var(--text-secondary, #cbd5e1);
+        border: 1px solid var(--border-color);
+        color: var(--text-secondary);
 
         &:hover:not(:disabled) {
-          background: rgba(255, 255, 255, 0.06);
-          color: var(--text-primary, #f8fafc);
+          background: var(--bg-card-hover);
+          color: var(--text-primary);
         }
       }
 

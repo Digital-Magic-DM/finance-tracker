@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed, output, NgZone, ChangeDetectorRef } from '@angular/core';
+import { Component, inject, signal, computed, output, NgZone, ChangeDetectorRef, ChangeDetectionStrategy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ImportDataService, ParsedImportRow, ImportPlatform } from '../../../services/import-data.service';
 import { AssetService } from '../../../services/asset.service';
@@ -10,6 +10,7 @@ import { SnackbarService } from '../../../services/snackbar.service';
     imports: [CommonModule],
     templateUrl: './import-data.component.html',
     styleUrl: './import-data.component.scss',
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ImportDataComponent {
     private importService = inject(ImportDataService);
@@ -25,9 +26,6 @@ export class ImportDataComponent {
     detectedPlatform = signal<ImportPlatform>('unknown');
     rows = signal<ParsedImportRow[]>([]);
     importing = signal(false);
-    importedCount = signal(0);
-    updatedCount = signal(0);
-    skippedCount = signal(0);
     dragOver = signal(false);
     error = signal('');
     fileName = signal('');
@@ -156,15 +154,12 @@ export class ImportDataComponent {
         this.error.set('');
 
         try {
-            const { created, updated, skipped } = await this.importService.importAssets(
+            const { created, updated } = await this.importService.importAssets(
                 this.rows(),
                 this.duplicateMode()
             );
 
             this.ngZone.run(() => {
-                this.importedCount.set(created);
-                this.updatedCount.set(updated);
-                this.skippedCount.set(skipped);
                 this.importing.set(false);
                 this.cdr.markForCheck();
                 this.imported.emit(created + updated);
@@ -197,9 +192,15 @@ export class ImportDataComponent {
         this.rows.set([]);
         this.error.set('');
         this.fileName.set('');
-        this.importedCount.set(0);
-        this.updatedCount.set(0);
-        this.skippedCount.set(0);
         this.showActionModal.set(false);
+    }
+
+    @HostListener('document:keydown.escape')
+    onEscapeKey() {
+        if (this.showActionModal()) {
+            this.showActionModal.set(false);
+        } else if (!this.importing()) {
+            this.close();
+        }
     }
 }

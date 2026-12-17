@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed, OnInit, OnDestroy, Renderer2, HostListener } from '@angular/core';
+import { Component, inject, signal, computed, OnInit, OnDestroy, Renderer2, HostListener, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule, DOCUMENT } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -28,6 +28,7 @@ export interface McpToolDoc {
   imports: [CommonModule, RouterLink, FormsModule],
   templateUrl: './docs.component.html',
   styleUrl: './docs.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DocsComponent implements OnInit, OnDestroy {
   public themeService = inject(ThemeService);

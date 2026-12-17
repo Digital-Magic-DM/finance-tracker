@@ -1,7 +1,7 @@
 import {
     Component, Input, OnChanges, AfterViewInit,
     ElementRef, ViewChild, OnDestroy, inject, effect,
-    signal, computed, SimpleChanges
+    signal, computed, SimpleChanges, ChangeDetectionStrategy
 } from '@angular/core';
 import { CurrencyPipe, DecimalPipe } from '@angular/common';
 import {
@@ -408,6 +408,8 @@ export type NetworthGrouping = 'ALL' | 'WEEK' | 'MONTH' | 'YEAR';
             max-width: 100%;
         }
     `]
+    ,
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class NetworthChartComponent implements AfterViewInit, OnChanges, OnDestroy {
     @ViewChild('canvas') canvasRef!: ElementRef<HTMLCanvasElement>;

@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed, effect, viewChild, NgZone, ChangeDetectorRef, OnInit, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, signal, computed, effect, viewChild, NgZone, ChangeDetectorRef, OnInit, ChangeDetectionStrategy, HostListener } from '@angular/core';
 import { CommonModule, CurrencyPipe, DecimalPipe, formatNumber } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
@@ -14,6 +14,7 @@ import { CompanyLogoService } from '../../services/company-logo.service';
 import { Asset, AssetType, getAssetAppSource } from '../../models/finance.models';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ImportDataComponent } from '../settings/import-data/import-data.component';
+import { ConfirmDeleteModalComponent } from '../../shared/confirm-delete-modal/confirm-delete-modal.component';
 import { LocationPickerComponent } from '../../shared/location-picker/location-picker.component';
 import {
     FloatingMenuTriggerDirective,
@@ -65,7 +66,8 @@ type AssetTableSegment = 'stocks' | 'mf' | 'bonds' | 'bank';
         PageControlBarComponent,
         HeroSummaryCardComponent,
         CustomSelectDirective,
-        EmptyStateComponent
+        EmptyStateComponent,
+        ConfirmDeleteModalComponent
     ],
     templateUrl: './assets.component.html',
     styleUrl: './assets.component.scss',
@@ -1136,6 +1138,13 @@ export class AssetsComponent implements OnInit {
         if (this.deleting() && !force) return;
         this.showDeleteModal.set(false);
         this.assetsPendingDeletion.set([]);
+    }
+
+    @HostListener('document:keydown.escape')
+    onEscapeKey(): void {
+        if (this.showModal()) {
+            this.closeModal();
+        }
     }
 
     async confirmDelete() {

@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, signal, computed, ChangeDetectionStrategy, HostListener } from '@angular/core';
 import { CommonModule, CurrencyPipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { EmiService } from '../../services/emi.service';
@@ -770,6 +770,19 @@ export class EmiComponent {
     return target.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
   }
 
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey() {
+    if (this.showPrepaymentModal()) {
+      this.closePrepaymentModal();
+    } else if (this.showAmortizationModal()) {
+      this.closeSchedule();
+    } else if (this.showEditIncomeModal()) {
+      this.closeEditIncomeModal();
+    } else if (this.showAddEditModal()) {
+      this.closeAddEditModal();
+    }
+  }
 
   exportDataJson() {
     const json = this.emiService.exportJson();

@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, viewChild } from '@angular/core';
+import { Component, inject, signal, computed, OnInit, ChangeDetectionStrategy, ChangeDetectorRef, viewChild, HostListener } from '@angular/core';
 import { CommonModule, CurrencyPipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -1092,6 +1092,23 @@ export class SipComponent implements OnInit {
       this.snackbar.show(`Exported SIP Statement (${format.toUpperCase()})`, 'success');
     } catch (e: any) {
       this.snackbar.show(`Failed to export statement: ${e.message}`, 'error');
+    }
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey() {
+    if (this.showDeleteModal()) {
+      this.closeDeleteModal();
+    } else if (this.showSkipModal()) {
+      this.closeSkipModal();
+    } else if (this.showManualAllotmentModal()) {
+      this.closeManualConfirmationModal();
+    } else if (this.showHistoryModal()) {
+      this.closeHistoryModal();
+    } else if (this.showScheduleModal()) {
+      this.closeScheduleModal();
+    } else if (this.showAddEditModal()) {
+      this.closeAddEditModal();
     }
   }
 

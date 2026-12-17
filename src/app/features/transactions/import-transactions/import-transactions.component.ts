@@ -1,4 +1,4 @@
-import { Component, inject, signal, output, NgZone, ChangeDetectorRef } from '@angular/core';
+import { Component, inject, signal, output, NgZone, ChangeDetectorRef, ChangeDetectionStrategy, HostListener } from '@angular/core';
 import { CommonModule, CurrencyPipe, DatePipe } from '@angular/common';
 import { TransactionImportService, ParsedTransactionRow } from '../../../services/transaction-import.service';
 import { SnackbarService } from '../../../services/snackbar.service';
@@ -9,6 +9,7 @@ import { SnackbarService } from '../../../services/snackbar.service';
     imports: [CommonModule, CurrencyPipe, DatePipe],
     templateUrl: './import-transactions.component.html',
     styleUrl: './import-transactions.component.scss',
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ImportTransactionsComponent {
     private importService = inject(TransactionImportService);
@@ -22,7 +23,6 @@ export class ImportTransactionsComponent {
     step = signal<'upload' | 'preview'>('upload');
     rows = signal<ParsedTransactionRow[]>([]);
     importing = signal(false);
-    importedCount = signal(0);
     dragOver = signal(false);
     error = signal('');
     fileName = signal('');
@@ -108,7 +108,6 @@ export class ImportTransactionsComponent {
         try {
             const { created } = await this.importService.importTransactions(this.rows());
             this.ngZone.run(() => {
-                this.importedCount.set(created);
                 this.importing.set(false);
                 this.cdr.markForCheck();
                 this.imported.emit(created);
@@ -132,7 +131,13 @@ export class ImportTransactionsComponent {
         this.step.set('upload');
         this.rows.set([]);
         this.error.set('');
-        this.importedCount.set(0);
         this.fileName.set('');
+    }
+
+    @HostListener('document:keydown.escape')
+    onEscapeKey() {
+        if (!this.importing()) {
+            this.close();
+        }
     }
 }

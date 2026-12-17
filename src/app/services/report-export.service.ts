@@ -1,7 +1,4 @@
 import { Injectable, inject } from '@angular/core';
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
-import * as ExcelJS from 'exceljs';
 import { SnackbarService } from './snackbar.service';
 import { DEFAULT_USD_TO_INR_FALLBACK } from '../shared/utils/portfolio-summary.util';
 
@@ -110,6 +107,10 @@ export class ReportExportService {
         filename: string
     ) {
         try {
+            const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+                import('jspdf'),
+                import('jspdf-autotable')
+            ]);
             const doc = new jsPDF({
                 orientation: 'portrait',
                 unit: 'mm',
@@ -311,7 +312,9 @@ export class ReportExportService {
         filename: string
     ) {
         try {
-            const workbook = new ExcelJS.Workbook();
+            const excelMod: any = await import('exceljs');
+            const ExcelCtor = excelMod?.Workbook ? excelMod : excelMod?.default;
+            const workbook = new ExcelCtor.Workbook();
             workbook.creator = 'FinTracker Personal Finance';
             workbook.lastModifiedBy = meta.userName || 'FinTracker';
             workbook.created = new Date();

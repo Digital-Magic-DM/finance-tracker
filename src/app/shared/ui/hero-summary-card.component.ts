@@ -44,14 +44,14 @@ export interface HeroMetricItem {
           }
 
           @if (mainAmount()) {
-            <h1
+            <div
               class="hero-main-amount"
               [class.tone-positive]="mainTone() === 'positive'"
               [class.tone-negative]="mainTone() === 'negative'"
               [class.tone-teal]="mainTone() === 'teal'"
               [class.tone-muted]="mainTone() === 'muted'">
               {{ displayMainAmount() }}
-            </h1>
+            </div>
           }
 
           @if (subLabel()) {

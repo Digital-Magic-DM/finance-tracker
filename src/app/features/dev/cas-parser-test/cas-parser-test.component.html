@@ -89,7 +89,7 @@
     <!-- ═══════════════════════ PASSWORD MODAL ═══════════════════════ -->
     @if (showPasswordModal()) {
       <div class="modal-overlay" (click)="closePasswordModal()">
-        <div class="modal-box" (click)="$event.stopPropagation()">
+        <div class="modal-box" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
           <div class="modal-header">
             <span class="modal-icon">🔑</span>
             <div>

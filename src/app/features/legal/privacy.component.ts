@@ -1,4 +1,4 @@
-import { Component, inject, OnInit, HostListener, signal, ElementRef } from '@angular/core';
+import { Component, inject, OnInit, HostListener, signal, ElementRef, ChangeDetectionStrategy } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Title, Meta } from '@angular/platform-browser';
 import { PwaService } from '../../services/pwa.service';
@@ -10,6 +10,7 @@ import { ThemeService } from '../../services/theme.service';
   imports: [RouterLink],
   templateUrl: './privacy.component.html',
   styleUrl: './legal.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PrivacyComponent implements OnInit {
   public pwaService = inject(PwaService);

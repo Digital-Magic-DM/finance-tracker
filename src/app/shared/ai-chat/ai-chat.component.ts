@@ -1,4 +1,4 @@
-import { Component, ElementRef, ViewChild, ViewEncapsulation, inject, signal, effect, computed } from '@angular/core';
+import { Component, ElementRef, ViewChild, ViewEncapsulation, inject, signal, effect, computed, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { AiService } from '../../services/ai.service';
@@ -231,6 +231,8 @@ interface ChatMessage {
       animation: spin 1s linear infinite;
     }
   `]
+  ,
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class AiChatComponent {
   aiService = inject(AiService);

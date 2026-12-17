@@ -234,7 +234,7 @@
 <!-- ── Add / Edit Goal Modal ── -->
 @if (showAddEditModal()) {
   <div class="modal-overlay" (click)="closeAddEditModal()">
-    <div class="modal modal-md" (click)="$event.stopPropagation()">
+    <div class="modal modal-md" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <h3>{{ editingGoalId() ? 'Edit Financial Goal' : 'Set New Financial Goal' }}</h3>
         <button type="button" class="btn-icon" (click)="closeAddEditModal()" aria-label="Close">
@@ -336,7 +336,7 @@
 <!-- ── Map Investments Modal ── -->
 @if (showMappingModal()) {
   <div class="modal-overlay" (click)="closeMappingModal()">
-    <div class="modal modal-lg mapping-modal" (click)="$event.stopPropagation()">
+    <div class="modal modal-lg mapping-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <div class="header-titles">
           <h3>Manage Links for "{{ activeMappingGoal()?.name }}"</h3>
@@ -498,7 +498,7 @@
 <!-- ── Quick Add Funds / Contribution Modal ── -->
 @if (showContributionModal()) {
   <div class="modal-overlay" (click)="closeContributionModal()">
-    <div class="modal modal-sm" (click)="$event.stopPropagation()">
+    <div class="modal modal-sm" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
       <div class="modal-header">
         <h3>Add Funds to Goal</h3>
         <button type="button" class="btn-icon" (click)="closeContributionModal()" aria-label="Close">

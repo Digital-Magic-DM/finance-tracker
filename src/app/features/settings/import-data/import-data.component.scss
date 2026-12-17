@@ -531,7 +531,7 @@ input[type="checkbox"] {
     inset: 0;
     background: rgba(0, 0, 0, 0.65);
     backdrop-filter: blur(4px);
-    z-index: 1100;
+    z-index: calc(var(--z-modal, 10000) + 10);
     display: flex;
     align-items: center;
     justify-content: center;

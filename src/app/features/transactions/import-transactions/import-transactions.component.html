@@ -1,5 +1,5 @@
 <div class="modal-overlay" (click)="close()">
-  <div class="modal import-modal" (click)="$event.stopPropagation()">
+  <div class="modal import-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
     <div class="modal-header">
       <h3>
         <span class="material-icons header-icon">cloud_upload</span>

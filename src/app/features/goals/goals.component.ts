@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, signal, computed, ChangeDetectionStrategy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
@@ -572,6 +572,17 @@ export class GoalsComponent {
     const assetCount = goal.mappedAssetNames.length;
     const remainingSlots = Math.max(0, limit - assetCount);
     return goal.mappedSipNames.slice(0, remainingSlots);
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey() {
+    if (this.showContributionModal()) {
+      this.closeContributionModal();
+    } else if (this.showMappingModal()) {
+      this.closeMappingModal();
+    } else if (this.showAddEditModal()) {
+      this.closeAddEditModal();
+    }
   }
 
   getHiddenSourcesCount(goal: GoalWithProgress, limit = 3): number {

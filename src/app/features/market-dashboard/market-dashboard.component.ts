@@ -1,4 +1,4 @@
-import { Component, inject } from '@angular/core';
+import { Component, inject, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule, DecimalPipe } from '@angular/common';
 import { MarketService } from '../../services/market.service';
 
@@ -7,7 +7,8 @@ import { MarketService } from '../../services/market.service';
   standalone: true,
   imports: [CommonModule, DecimalPipe],
   templateUrl: './market-dashboard.component.html',
-  styleUrl: './market-dashboard.component.scss'
+  styleUrl: './market-dashboard.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class MarketDashboardComponent {
   private marketService = inject(MarketService);

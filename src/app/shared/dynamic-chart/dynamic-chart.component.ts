@@ -1,9 +1,55 @@
-import { Component, Input, OnChanges, AfterViewInit, ElementRef, ViewChild, OnDestroy, inject, effect } from '@angular/core';
-import { Chart, registerables } from 'chart.js';
+import {
+    Component,
+    Input,
+    OnChanges,
+    AfterViewInit,
+    ElementRef,
+    ViewChild,
+    OnDestroy,
+    inject,
+    effect,
+    ChangeDetectionStrategy,
+} from '@angular/core';
+import {
+    Chart,
+    BarController,
+    BarElement,
+    LineController,
+    LineElement,
+    PointElement,
+    DoughnutController,
+    PieController,
+    PolarAreaController,
+    RadarController,
+    ArcElement,
+    RadialLinearScale,
+    CategoryScale,
+    LinearScale,
+    Tooltip,
+    Legend,
+    Filler,
+} from 'chart.js';
 import { ThemeService } from '../../services/theme.service';
 import { ChartPalette, ChartType } from '../../models/finance.models';
 
-Chart.register(...registerables);
+Chart.register(
+    BarController,
+    BarElement,
+    LineController,
+    LineElement,
+    PointElement,
+    DoughnutController,
+    PieController,
+    PolarAreaController,
+    RadarController,
+    ArcElement,
+    RadialLinearScale,
+    CategoryScale,
+    LinearScale,
+    Tooltip,
+    Legend,
+    Filler
+);
 
 export interface DynamicChartDataset {
     label?: string;
@@ -22,6 +68,7 @@ export interface DynamicChartDataset {
     standalone: true,
     templateUrl: './dynamic-chart.component.html',
     styleUrl: './dynamic-chart.component.scss',
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class DynamicChartComponent implements AfterViewInit, OnChanges, OnDestroy {
     @ViewChild('canvas') canvasRef?: ElementRef<HTMLCanvasElement>;
@@ -37,6 +84,8 @@ export class DynamicChartComponent implements AfterViewInit, OnChanges, OnDestro
 
     private themeService = inject(ThemeService);
     private chart?: Chart;
+    private lastBuiltType: ChartType | null = null;
+    private viewReady = false;
 
     constructor() {
         effect(() => {
@@ -47,21 +96,32 @@ export class DynamicChartComponent implements AfterViewInit, OnChanges, OnDestro
     }
 
     ngAfterViewInit() {
+        this.viewReady = true;
         if (this.hasData()) this.buildChart();
     }
 
     ngOnChanges() {
-        if (this.chart) {
-            this.chart.destroy();
+        if (!this.viewReady) return;
+        if (!this.hasData()) {
+            this.chart?.destroy();
             this.chart = undefined;
+            this.lastBuiltType = null;
+            return;
         }
-        if (this.hasData()) {
-            setTimeout(() => this.buildChart(), 0);
+        if (this.chart && this.lastBuiltType === this.chartType) {
+            this.updateChart();
+        } else {
+            this.chart?.destroy();
+            this.chart = undefined;
+            this.lastBuiltType = null;
+            this.buildChart();
         }
     }
 
     ngOnDestroy() {
         this.chart?.destroy();
+        this.chart = undefined;
+        this.lastBuiltType = null;
     }
 
     public hasData(): boolean {
@@ -107,11 +167,7 @@ export class DynamicChartComponent implements AfterViewInit, OnChanges, OnDestro
         }
     }
 
-    private buildChart() {
-        if (!this.canvasRef) return;
-        const ctx = this.canvasRef.nativeElement.getContext('2d');
-        if (!ctx) return;
-
+    private createChartConfiguration(ctx: CanvasRenderingContext2D) {
         const isDark = this.themeService.isDark();
         const textColor = isDark ? '#cbd5e1' : '#475569';
         const legendColor = isDark ? '#f1f5f9' : '#1e293b';
@@ -155,10 +211,9 @@ export class DynamicChartComponent implements AfterViewInit, OnChanges, OnDestro
                 bg = paletteColors;
                 border = isDark ? '#0d0d0d' : '#ffffff';
             } else if (isArea) {
-                // Gradient fill for area charts
                 const gradient = ctx.createLinearGradient(0, 0, 0, this.height);
-                gradient.addColorStop(0, `${primaryColor}66`); // 40% opacity
-                gradient.addColorStop(1, `${primaryColor}05`); // 2% opacity
+                gradient.addColorStop(0, `${primaryColor}66`);
+                gradient.addColorStop(1, `${primaryColor}05`);
                 bg = gradient;
                 border = primaryColor;
             }
@@ -174,7 +229,6 @@ export class DynamicChartComponent implements AfterViewInit, OnChanges, OnDestro
             }];
         }
 
-        // Setup Scales based on chart family
         let scalesConfig: any = {};
         if (isRadial) {
             scalesConfig = {
@@ -219,7 +273,7 @@ export class DynamicChartComponent implements AfterViewInit, OnChanges, OnDestro
             };
         }
 
-        this.chart = new Chart(ctx, {
+        return {
             type: actualType,
             data: {
                 labels: this.labels,
@@ -231,7 +285,7 @@ export class DynamicChartComponent implements AfterViewInit, OnChanges, OnDestro
                 plugins: {
                     legend: {
                         display: shouldDisplayLegend,
-                        position: isCircular || isRadial ? 'right' : 'top',
+                        position: (isCircular || isRadial ? 'right' : 'top') as 'right' | 'top',
                         labels: {
                             color: legendColor,
                             font: { family: 'Inter', size: 11, weight: 600 },
@@ -248,7 +302,7 @@ export class DynamicChartComponent implements AfterViewInit, OnChanges, OnDestro
                         padding: 10,
                         cornerRadius: 8,
                         callbacks: {
-                            label: (context) => {
+                            label: (context: any) => {
                                 const label = context.dataset.label || context.label || '';
                                 const rawVal = context.raw as number;
                                 if (!this.isCurrency) return ` ${label}: ${rawVal.toLocaleString()}`;
@@ -269,12 +323,33 @@ export class DynamicChartComponent implements AfterViewInit, OnChanges, OnDestro
                     line: { tension: 0.3 }
                 } : {},
             },
-        });
+        };
+    }
+
+    private buildChart() {
+        if (!this.canvasRef) return;
+        const ctx = this.canvasRef.nativeElement.getContext('2d');
+        if (!ctx) return;
+
+        const config = this.createChartConfiguration(ctx);
+        this.chart = new Chart(ctx, config);
+        this.lastBuiltType = this.chartType;
     }
 
     private updateChart() {
-        if (!this.chart) return;
-        this.chart.destroy();
-        this.buildChart();
+        if (!this.chart || !this.canvasRef) return;
+        if (this.lastBuiltType !== this.chartType) {
+            this.chart.destroy();
+            this.chart = undefined;
+            this.buildChart();
+            return;
+        }
+        const ctx = this.canvasRef.nativeElement.getContext('2d');
+        if (!ctx) return;
+        const nextConfig = this.createChartConfiguration(ctx);
+        this.chart.data.labels = nextConfig.data.labels;
+        this.chart.data.datasets = nextConfig.data.datasets;
+        this.chart.options = nextConfig.options as any;
+        this.chart.update('none');
     }
 }

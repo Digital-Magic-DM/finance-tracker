@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
@@ -14,7 +14,8 @@ import { Title } from '@angular/platform-browser';
     standalone: true,
     imports: [CommonModule, FormsModule],
     templateUrl: './setup-pin.component.html',
-    styleUrl: './setup-pin.component.scss'
+    styleUrl: './setup-pin.component.scss',
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SetupPinComponent {
     private pinSecurity = inject(PinSecurityService);

@@ -1,4 +1,4 @@
-import { Component, EventEmitter, Input, Output, signal, inject, OnDestroy } from '@angular/core';
+import { Component, EventEmitter, Input, Output, signal, inject, OnDestroy, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule, DecimalPipe } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
 import { Subject, debounceTime, distinctUntilChanged, switchMap, catchError, of } from 'rxjs';
@@ -15,7 +15,8 @@ interface NominatimResult {
   standalone: true,
   imports: [CommonModule, DecimalPipe],
   templateUrl: './location-picker.component.html',
-  styleUrl: './location-picker.component.scss'
+  styleUrl: './location-picker.component.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LocationPickerComponent implements OnDestroy {
   private http = inject(HttpClient);

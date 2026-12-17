@@ -1204,7 +1204,7 @@
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   @if (showManualAllotmentModal() && confirmingInstallment(); as item) {
     <div class="modal-overlay" (click)="closeManualConfirmationModal()">
-      <div class="modal modal-md" (click)="$event.stopPropagation()">
+      <div class="modal modal-md" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <div>
             <h3>Confirm SIP Allotment</h3>
@@ -1300,7 +1300,7 @@
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   @if (showAddEditModal()) {
     <div class="modal-overlay" (click)="closeAddEditModal()">
-      <div class="modal modal-lg" (click)="$event.stopPropagation()">
+      <div class="modal modal-lg" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <div>
             <h3>{{ editingSipId() ? 'Edit SIP Plan' : 'Add SIP Plan' }}</h3>
@@ -1658,7 +1658,7 @@
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   @if (showScheduleModal() && selectedSipForSchedule(); as sip) {
     <div class="modal-overlay" (click)="closeScheduleModal()">
-      <div class="modal modal-lg" (click)="$event.stopPropagation()">
+      <div class="modal modal-lg" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <div>
             <h3>{{ sip.name }}</h3>
@@ -1750,7 +1750,7 @@
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   @if (showHistoryModal() && selectedSipForHistory(); as sip) {
     <div class="modal-overlay" (click)="closeHistoryModal()">
-      <div class="modal modal-lg" (click)="$event.stopPropagation()">
+      <div class="modal modal-lg" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
         <div class="modal-header">
           <div>
             <h3>{{ sip.name }} — Installments Ledger</h3>
@@ -1881,7 +1881,7 @@
   <!-- ── Delete Confirmation Warning Modal ── -->
   @if (showDeleteModal()) {
     <div class="modal-overlay" (click)="closeDeleteModal()">
-      <div class="modal delete-warning-modal" (click)="$event.stopPropagation()">
+      <div class="modal delete-warning-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
         <div class="delete-warning-icon">
           <span class="material-icons">warning_amber</span>
         </div>
@@ -1939,7 +1939,7 @@
   <!-- ═══════════════════════════════════════════════════════════════════════ -->
   @if (showSkipModal()) {
     <div class="modal-overlay" (click)="closeSkipModal()">
-      <div class="modal skip-warning-modal" (click)="$event.stopPropagation()">
+      <div class="modal skip-warning-modal" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
         <div class="skip-modal-icon" [class.warning-pulse]="skipWorkingDays() <= 3">
           <span class="material-icons">
             {{ skipWorkingDays() <= 3 ? 'warning_amber' : 'event_busy' }}

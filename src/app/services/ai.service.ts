@@ -1,6 +1,5 @@
 import { Injectable, inject, signal } from '@angular/core';
 import { Auth } from '@angular/fire/auth';
-import { GoogleGenerativeAI } from '@google/generative-ai';
 
 @Injectable({ providedIn: 'root' })
 export class AiService {
@@ -93,6 +92,7 @@ export class AiService {
       throw new Error('No API Key found. Please add your Gemini API Key in Settings.');
     }
 
+    const { GoogleGenerativeAI } = await import('@google/generative-ai');
     const genAI = new GoogleGenerativeAI(key);
 
     const systemPrompt = `

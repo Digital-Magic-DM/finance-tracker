@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal, HostListener, OnInit } from '@angular/core';
+import { Component, computed, inject, signal, HostListener, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { PinSecurityService } from '../../services/pin-security.service';
 import { AuthService } from '../../services/auth.service';
@@ -10,7 +10,8 @@ import { DeviceSessionService } from '../../services/device-session.service';
     standalone: true,
     imports: [CommonModule],
     templateUrl: './pin-lock.component.html',
-    styleUrl: './pin-lock.component.scss'
+    styleUrl: './pin-lock.component.scss',
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PinLockComponent implements OnInit {
     pinSecurity = inject(PinSecurityService);

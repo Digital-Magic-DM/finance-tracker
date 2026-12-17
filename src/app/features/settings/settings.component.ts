@@ -1,4 +1,4 @@
-import { Component, DestroyRef, inject, signal, computed, OnInit } from '@angular/core';
+import { Component, DestroyRef, inject, signal, computed, OnInit, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink, ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
@@ -54,6 +54,7 @@ export type DatePreset = 'this_month' | 'last_month' | 'last_3_months' | 'curren
     ],
     templateUrl: './settings.component.html',
     styleUrl: './settings.component.scss',
+    changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SettingsComponent implements OnInit {
     authService = inject(AuthService);

@@ -1,4 +1,4 @@
-import { Component, inject, computed } from '@angular/core';
+import { Component, inject, computed, ChangeDetectionStrategy } from '@angular/core';
 import { SnackbarService } from '../../services/snackbar.service';
 
 @Component({
@@ -148,6 +148,7 @@ import { SnackbarService } from '../../services/snackbar.service';
       }
     }
   `],
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class SnackbarComponent {
   snackbar = inject(SnackbarService);

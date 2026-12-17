@@ -706,7 +706,7 @@
     <!-- Edit Profile Modal -->
     @if (isEditing()) {
         <div class="modal-overlay" (click)="cancelEdit()">
-            <div class="modal-card animate-fade-in" (click)="$event.stopPropagation()">
+            <div class="modal-card animate-fade-in" role="dialog" aria-modal="true" (click)="$event.stopPropagation()">
                 <div class="modal-header">
                     <div class="modal-title-group">
                         <span class="material-icons modal-icon">tune</span>

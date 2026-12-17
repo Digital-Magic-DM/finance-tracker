@@ -1,4 +1,4 @@
-import { Component, DestroyRef, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { Component, DestroyRef, OnDestroy, OnInit, inject, signal, ChangeDetectionStrategy } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
@@ -407,6 +407,8 @@ import { PinLockComponent } from '../../shared/pin-lock/pin-lock.component';
       }
     }
   `]
+  ,
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class McpAuthorizeComponent implements OnInit, OnDestroy {
   private auth = inject(Auth);

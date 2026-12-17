@@ -1,7 +1,7 @@
 .pin-lock-overlay {
   position: fixed;
   inset: 0;
-  z-index: 99999;
+  z-index: var(--z-pin-lock, 100000);
   background: rgba(0, 0, 0, 0.88);
   backdrop-filter: blur(16px);
   display: flex;
@@ -235,7 +235,7 @@
 .forgot-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 100000;
+  z-index: calc(var(--z-pin-lock, 100000) + 10);
   background: rgba(0, 0, 0, 0.75);
   display: flex;
   align-items: center;

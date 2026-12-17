@@ -1,6 +1,6 @@
 import {
     Component, Input, OnChanges, AfterViewInit,
-    ElementRef, ViewChild, OnDestroy, inject, effect
+    ElementRef, ViewChild, OnDestroy, inject, effect, ChangeDetectionStrategy
 } from '@angular/core';
 import {
     Chart, DoughnutController, ArcElement, Tooltip, Legend
@@ -18,6 +18,7 @@ Chart.register(DoughnutController, ArcElement, Tooltip, Legend);
     .chart-wrap { display: flex; align-items: center; justify-content: center; padding: 10px; height: 240px; }
     canvas { max-height: 240px; }
   `],
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PortfolioChartComponent implements AfterViewInit, OnChanges, OnDestroy {
     @ViewChild('canvas') canvasRef!: ElementRef<HTMLCanvasElement>;

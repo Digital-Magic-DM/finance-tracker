@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, signal, computed, ChangeDetectionStrategy, HostListener } from '@angular/core';
 import { CommonModule, DatePipe, CurrencyPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { TransactionService } from '../../services/transaction.service';
@@ -7,6 +7,7 @@ import { Transaction, TransactionType, TRANSACTION_CATEGORIES } from '../../mode
 import { parseDateSafe, toLocalDateKey } from '../../shared/utils/date.util';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ImportTransactionsComponent } from './import-transactions/import-transactions.component';
+import { ConfirmDeleteModalComponent } from '../../shared/confirm-delete-modal/confirm-delete-modal.component';
 import {
     CustomSelectDirective,
     EmptyStateComponent,
@@ -36,6 +37,7 @@ export interface MonthFilterOption {
         PageControlBarComponent,
         HeroSummaryCardComponent,
         FloatingMenuTriggerDirective,
+        ConfirmDeleteModalComponent,
     ],
     templateUrl: './transactions.component.html',
     styleUrl: './transactions.component.scss',
@@ -459,6 +461,13 @@ export class TransactionsComponent {
     }
 
     closeModal() { this.showModal.set(false); }
+
+    @HostListener('document:keydown.escape')
+    onEscapeKey(): void {
+        if (this.showModal()) {
+            this.closeModal();
+        }
+    }
 
     updateForm(field: keyof Omit<Transaction, 'id'>, value: any) {
         this.form.update((f) => ({ ...f, [field]: value }));

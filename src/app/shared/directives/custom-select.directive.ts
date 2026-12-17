@@ -1,14 +1,15 @@
 import {
     Directive,
+    DestroyRef,
     ElementRef,
     Renderer2,
     NgZone,
     OnInit,
     OnDestroy,
-    DoCheck,
     inject
 } from '@angular/core';
 import { DOCUMENT } from '@angular/common';
+import { NgControl } from '@angular/forms';
 
 export interface CustomSelectOption {
     value: string;
@@ -17,15 +18,19 @@ export interface CustomSelectOption {
     disabled: boolean;
 }
 
+let customSelectNextId = 0;
+
 @Directive({
     selector: 'select[appCustomSelect], select[customSelect]',
     standalone: true
 })
-export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
+export class CustomSelectDirective implements OnInit, OnDestroy {
     private el = inject<ElementRef<HTMLSelectElement>>(ElementRef);
     private renderer = inject(Renderer2);
     private ngZone = inject(NgZone);
     private document = inject(DOCUMENT);
+    private destroyRef = inject(DestroyRef);
+    private ngControl = inject(NgControl, { optional: true, self: true });
 
     private selectEl!: HTMLSelectElement;
     private wrapperEl: HTMLElement | null = null;
@@ -34,14 +39,17 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
     private arrowEl: HTMLElement | null = null;
     private menuEl: HTMLElement | null = null;
 
+    private readonly instanceId = `ft-select-${++customSelectNextId}`;
+    private activeOptionIndex = -1;
+
     private mutationObserver: MutationObserver | null = null;
+    private triggerClickUnlisten: (() => void) | null = null;
+    private triggerKeydownUnlisten: (() => void) | null = null;
+    private selectChangeUnlisten: (() => void) | null = null;
+    private selectInputUnlisten: (() => void) | null = null;
     private documentClickUnlisten: (() => void) | null = null;
     private scrollUnlisten: (() => void) | null = null;
     private windowResizeUnlisten: (() => void) | null = null;
-
-    private lastValue = '';
-    private lastSelectedIndex = -1;
-    private lastDisabled = false;
 
     public isOpen = false;
     private options: CustomSelectOption[] = [];
@@ -52,6 +60,13 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
     ngOnInit(): void {
         this.selectEl = this.el.nativeElement;
         this.initCustomSelect();
+
+        if (this.ngControl?.valueChanges) {
+            const sub = this.ngControl.valueChanges.subscribe(() => {
+                queueMicrotask(() => this.syncFromSelect());
+            });
+            this.destroyRef.onDestroy(() => sub.unsubscribe());
+        }
     }
 
     private initCustomSelect(): void {
@@ -80,6 +95,7 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
         this.renderer.setAttribute(this.triggerEl!, 'aria-haspopup', 'listbox');
         this.renderer.setAttribute(this.triggerEl!, 'aria-expanded', 'false');
         this.renderer.addClass(this.triggerEl!, 'custom-select-trigger');
+        this.applyAriaLabels();
 
         // Add class modifiers to trigger
         if (classList.includes('form-control')) {
@@ -113,23 +129,39 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
             parent.insertBefore(this.wrapperEl!, this.selectEl.nextSibling);
         }
 
-        // Trigger click event listener
-        this.triggerEl!.addEventListener('click', (e: MouseEvent) => {
+        // Trigger click event listener (tracked for cleanup)
+        this.triggerClickUnlisten = this.renderer.listen(this.triggerEl!, 'click', (e: MouseEvent) => {
             e.preventDefault();
             e.stopPropagation();
             this.toggleMenu();
         });
 
-        // Trigger keyboard navigation
-        this.triggerEl!.addEventListener('keydown', (e: KeyboardEvent) => {
+        // Trigger keyboard navigation (tracked for cleanup)
+        this.triggerKeydownUnlisten = this.renderer.listen(this.triggerEl!, 'keydown', (e: KeyboardEvent) => {
             this.handleKeyDown(e);
         });
 
-        // Listen for native select change / input events
-        this.selectEl.addEventListener('change', () => this.syncFromSelect());
-        this.selectEl.addEventListener('input', () => this.syncFromSelect());
+        // Listen for native select change / input events (tracked for cleanup)
+        this.selectChangeUnlisten = this.renderer.listen(this.selectEl, 'change', () => this.syncFromSelect());
+        this.selectInputUnlisten = this.renderer.listen(this.selectEl, 'input', () => this.syncFromSelect());
 
-        // Observe DOM mutations on <option> children
+        // Intercept programmatic / [value] property writes without polling in ngDoCheck
+        const protoDesc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+        if (protoDesc?.get && protoDesc?.set) {
+            const self = this;
+            Object.defineProperty(this.selectEl, 'value', {
+                configurable: true,
+                get() {
+                    return protoDesc.get!.call(this);
+                },
+                set(v: string) {
+                    protoDesc.set!.call(this, v);
+                    queueMicrotask(() => self.syncFromSelect());
+                }
+            });
+        }
+
+        // Observe DOM mutations on <option> children and disabled attribute
         this.mutationObserver = new MutationObserver(() => {
             this.syncFromSelect();
         });
@@ -137,6 +169,7 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
             childList: true,
             subtree: true,
             attributes: true,
+            attributeFilter: ['disabled', 'aria-label', 'aria-labelledby'],
             characterData: true
         });
 
@@ -144,21 +177,24 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
         this.syncFromSelect();
     }
 
-    ngDoCheck(): void {
-        if (!this.selectEl) return;
-        const currentVal = this.selectEl.value;
-        const currentIdx = this.selectEl.selectedIndex;
-        const currentDisabled = this.selectEl.disabled;
-
-        if (
-            currentVal !== this.lastValue ||
-            currentIdx !== this.lastSelectedIndex ||
-            currentDisabled !== this.lastDisabled
-        ) {
-            this.lastValue = currentVal;
-            this.lastSelectedIndex = currentIdx;
-            this.lastDisabled = currentDisabled;
-            this.syncFromSelect();
+    private applyAriaLabels(): void {
+        if (!this.triggerEl || !this.selectEl) return;
+        const ariaLabel = this.selectEl.getAttribute('aria-label');
+        const ariaLabelledBy = this.selectEl.getAttribute('aria-labelledby');
+        if (ariaLabelledBy) {
+            this.renderer.setAttribute(this.triggerEl, 'aria-labelledby', ariaLabelledBy);
+        } else if (ariaLabel) {
+            this.renderer.setAttribute(this.triggerEl, 'aria-label', ariaLabel);
+        } else if (this.selectEl.id) {
+            const assocLabel = this.document.querySelector(`label[for="${CSS.escape(this.selectEl.id)}"]`);
+            if (assocLabel?.textContent?.trim()) {
+                this.renderer.setAttribute(this.triggerEl, 'aria-label', assocLabel.textContent.trim());
+            }
+        } else {
+            const parentGroupLabel = this.selectEl.closest('.form-group')?.querySelector('label');
+            if (parentGroupLabel?.textContent?.trim()) {
+                this.renderer.setAttribute(this.triggerEl, 'aria-label', parentGroupLabel.textContent.trim().replace(/\s*\*$/, ''));
+            }
         }
     }
 
@@ -229,6 +265,9 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
         this.menuEl = this.renderer.createElement('div');
         this.renderer.addClass(this.menuEl!, 'custom-select-menu');
         this.renderer.setAttribute(this.menuEl!, 'role', 'listbox');
+        this.renderer.setAttribute(this.menuEl!, 'id', `${this.instanceId}-listbox`);
+        this.renderer.setAttribute(this.triggerEl!, 'aria-controls', `${this.instanceId}-listbox`);
+        this.activeOptionIndex = this.options.findIndex((o) => o.selected && !o.disabled);
 
         this.renderMenuOptions();
 
@@ -283,6 +322,8 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
 
         if (this.triggerEl) {
             this.renderer.setAttribute(this.triggerEl, 'aria-expanded', 'false');
+            this.renderer.removeAttribute(this.triggerEl, 'aria-controls');
+            this.renderer.removeAttribute(this.triggerEl, 'aria-activedescendant');
             this.renderer.removeClass(this.triggerEl, 'is-open');
         }
         if (this.arrowEl) {
@@ -321,14 +362,22 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
             return;
         }
 
-        for (const opt of this.options) {
+        this.options.forEach((opt, idx) => {
             const optEl = this.renderer.createElement('div');
+            const optId = `${this.instanceId}-opt-${idx}`;
+            this.renderer.setAttribute(optEl, 'id', optId);
             this.renderer.addClass(optEl, 'custom-select-option');
             this.renderer.setAttribute(optEl, 'role', 'option');
 
             if (opt.selected) {
                 this.renderer.addClass(optEl, 'is-selected');
                 this.renderer.setAttribute(optEl, 'aria-selected', 'true');
+            }
+            if (idx === this.activeOptionIndex) {
+                this.renderer.addClass(optEl, 'is-focused');
+                if (this.triggerEl) {
+                    this.renderer.setAttribute(this.triggerEl, 'aria-activedescendant', optId);
+                }
             }
             if (opt.disabled) {
                 this.renderer.addClass(optEl, 'disabled');
@@ -357,7 +406,7 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
             }
 
             this.renderer.appendChild(this.menuEl, optEl);
-        }
+        });
     }
 
     private updateMenuPosition(): void {
@@ -396,7 +445,7 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
         }
 
         this.menuEl.style.position = 'fixed';
-        this.menuEl.style.zIndex = '999999';
+        this.menuEl.style.zIndex = 'var(--z-portal, 999990)';
         this.menuEl.style.left = `${Math.round(left)}px`;
         this.menuEl.style.top = `${Math.round(top)}px`;
         this.menuEl.style.minWidth = `${Math.round(minWidth)}px`;
@@ -437,32 +486,50 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
 
         if (e.key === ' ' || e.key === 'Enter') {
             e.preventDefault();
-            this.toggleMenu();
+            if (!this.isOpen) {
+                this.openMenu();
+                return;
+            }
+            const active = this.options[this.activeOptionIndex];
+            if (active && !active.disabled) {
+                this.selectOption(active.value);
+            } else {
+                this.closeMenu();
+            }
         } else if (e.key === 'Escape') {
             if (this.isOpen) {
                 e.preventDefault();
                 this.closeMenu();
+                this.triggerEl?.focus();
             }
-        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End') {
             e.preventDefault();
             if (!this.isOpen) {
                 this.openMenu();
                 return;
             }
 
-            const enabledOptions = this.options.filter(o => !o.disabled);
-            if (enabledOptions.length === 0) return;
+            const enabledIndices = this.options
+                .map((o, idx) => (!o.disabled ? idx : -1))
+                .filter((idx) => idx !== -1);
+            if (enabledIndices.length === 0) return;
 
-            const currentIndex = enabledOptions.findIndex(o => o.selected);
-            let nextIndex = currentIndex;
-
-            if (e.key === 'ArrowDown') {
-                nextIndex = currentIndex < enabledOptions.length - 1 ? currentIndex + 1 : 0;
+            const currentPos = enabledIndices.indexOf(this.activeOptionIndex);
+            let nextPos = currentPos;
+            if (e.key === 'Home') {
+                nextPos = 0;
+            } else if (e.key === 'End') {
+                nextPos = enabledIndices.length - 1;
+            } else if (e.key === 'ArrowDown') {
+                nextPos = currentPos < enabledIndices.length - 1 ? currentPos + 1 : 0;
             } else {
-                nextIndex = currentIndex > 0 ? currentIndex - 1 : enabledOptions.length - 1;
+                nextPos = currentPos > 0 ? currentPos - 1 : enabledIndices.length - 1;
             }
 
-            this.selectOption(enabledOptions[nextIndex].value);
+            this.activeOptionIndex = enabledIndices[nextPos];
+            this.renderMenuOptions();
+            const focusedEl = this.menuEl?.querySelector(`#${CSS.escape(`${this.instanceId}-opt-${this.activeOptionIndex}`)}`) as HTMLElement | null;
+            focusedEl?.scrollIntoView({ block: 'nearest' });
         } else if (e.key === 'Tab') {
             if (this.isOpen) {
                 this.closeMenu();
@@ -472,6 +539,19 @@ export class CustomSelectDirective implements OnInit, OnDestroy, DoCheck {
 
     ngOnDestroy(): void {
         this.closeMenu();
+
+        this.triggerClickUnlisten?.();
+        this.triggerClickUnlisten = null;
+        this.triggerKeydownUnlisten?.();
+        this.triggerKeydownUnlisten = null;
+        this.selectChangeUnlisten?.();
+        this.selectChangeUnlisten = null;
+        this.selectInputUnlisten?.();
+        this.selectInputUnlisten = null;
+
+        if (this.selectEl && Object.prototype.hasOwnProperty.call(this.selectEl, 'value')) {
+            delete (this.selectEl as any).value;
+        }
 
         if (this.mutationObserver) {
             this.mutationObserver.disconnect();

@@ -63,7 +63,7 @@
         </div>
         <div class="meta-pill">
           <span class="pill-label">Tools:</span>
-          <span class="pill-val">8 Financial APIs</span>
+          <span class="pill-val">{{ tools.length }} Financial APIs</span>
         </div>
         <div class="meta-pill">
           <span class="pill-label">Format:</span>
@@ -80,7 +80,7 @@
         <span class="quick-label">// JUMP TO:</span>
         <button class="quick-chip" (click)="scrollToSection('client-setup')">[ 01. AI Quick Connect ]</button>
         <button class="quick-chip" (click)="scrollToSection('authentication')">[ 02. Auth &amp; Endpoints ]</button>
-        <button class="quick-chip" (click)="scrollToSection('tools-catalog')">[ 03. 8 Financial Tools ]</button>
+        <button class="quick-chip" (click)="scrollToSection('tools-catalog')">[ 03. {{ tools.length }} Financial Tools ]</button>
       </div>
     </div>
   </header>

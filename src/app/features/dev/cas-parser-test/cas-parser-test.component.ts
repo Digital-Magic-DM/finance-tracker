@@ -1,4 +1,4 @@
-import { Component, computed, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal, ChangeDetectionStrategy, HostListener } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
@@ -10,6 +10,7 @@ import { CasParserService, CasParseResult, CasPasswordRequiredError } from '../.
   imports: [CommonModule, FormsModule, RouterLink],
   templateUrl: './cas-parser-test.component.html',
   styleUrls: ['./cas-parser-test.component.scss'],
+  changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class CasParserTestComponent {
   private casParser = inject(CasParserService);
@@ -384,6 +385,13 @@ export class CasParserTestComponent {
 
   toggleMaskPan() {
     this.maskPan.update((v) => !v);
+  }
+
+  @HostListener('document:keydown.escape')
+  onEscapeKey() {
+    if (this.showPasswordModal()) {
+      this.closePasswordModal();
+    }
   }
 
   getMaskedPan(pan?: string): string {

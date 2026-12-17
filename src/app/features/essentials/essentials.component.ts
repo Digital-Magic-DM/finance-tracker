@@ -1,4 +1,4 @@
-import { Component, inject, signal, computed, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, signal, computed, ChangeDetectionStrategy, HostListener } from '@angular/core';
 import { CurrencyPipe, DecimalPipe, CommonModule } from '@angular/common';
 import { EssentialsService } from '../../services/essentials.service';
 import { FormsModule } from '@angular/forms';
@@ -184,6 +184,13 @@ export class EssentialsComponent {
 
     toggleTermInfo() {
         this.showTermInfo.update(v => !v);
+    }
+
+    @HostListener('document:keydown.escape')
+    onEscapeKey() {
+        if (this.isEditing()) {
+            this.cancelEdit();
+        }
     }
 
     toggleHealthInfo() {
