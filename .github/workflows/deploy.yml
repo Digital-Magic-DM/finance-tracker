@@ -21,19 +21,29 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
 
       - name: Install Dependencies
         run: npm ci
 
+      - name: Run Unit Tests
+        run: npm test
+
+      - name: Build & Test MCP Server
+        run: |
+          npm --prefix mcp-server ci
+          npm --prefix mcp-server run build
+          (cd mcp-server && node test-mcp-server.mjs)
 
       - name: Inject Environment Secrets
         run: |
           mkdir -p src/environments
+          APP_VER=$(node -p "require('./package.json').version")
           cat <<EOF > src/environments/environment.ts
           export const environment = {
             production: false,
+            appVersion: "$APP_VER",
             firebase: {
               apiKey: "",
               authDomain: "",
@@ -48,6 +58,7 @@ jobs:
           cat <<EOF > src/environments/environment.prod.ts
           export const environment = {
             production: true,
+            appVersion: "$APP_VER",
             firebase: {
               apiKey: "${{ secrets.FIREBASE_API_KEY }}",
               authDomain: "${{ secrets.FIREBASE_AUTH_DOMAIN }}",
@@ -84,13 +95,18 @@ jobs:
       - name: Authenticate with Firebase
         run: |
           echo '${{ secrets.FIREBASE_SERVICE_ACCOUNT_DM_FINANCE_TRACKER }}' > sa_key.json
+          chmod 600 sa_key.json
 
       - name: Install Firebase CLI
-        run: npm install -g firebase-tools
+        run: npm install -g firebase-tools@14
 
       - name: Deploy to Firebase Hosting
         env:
           GOOGLE_APPLICATION_CREDENTIALS: sa_key.json
         run: firebase deploy --only hosting --non-interactive
+
+      - name: Cleanup Service Account Key
+        if: always()
+        run: rm -f sa_key.json
 
 

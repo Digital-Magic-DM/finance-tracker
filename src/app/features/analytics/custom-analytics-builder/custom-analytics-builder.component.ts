@@ -125,7 +125,26 @@ export class CustomAnalyticsBuilderComponent implements OnInit {
     });
 
     updateConfig(key: keyof CustomChartConfig, value: any) {
-        this.config.update(c => ({ ...c, [key]: value }));
+        this.config.update(c => {
+            const next: CustomChartConfig = { ...c, [key]: value };
+            if (key === 'dataSource') {
+                const currentDim = next.dimension;
+                if (value === 'Assets') {
+                    if (currentDim !== 'Type' && currentDim !== 'AppSource') {
+                        next.dimension = 'Type';
+                    }
+                    const { categories: _c, banks: _b, minAmount: _min, maxAmount: _max, ...restFilters } = next.filters || {};
+                    next.filters = restFilters;
+                } else {
+                    if (currentDim === 'AppSource') {
+                        next.dimension = 'Category';
+                    }
+                    const { assetTypes: _a, appSources: _s, ...restFilters } = next.filters || {};
+                    next.filters = restFilters;
+                }
+            }
+            return next;
+        });
     }
 
     setDatePreset(preset: string) {

@@ -1,4 +1,4 @@
-import { Component, inject, signal, ElementRef } from '@angular/core';
+import { Component, DestroyRef, inject, signal, ElementRef } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { Meta, Title } from '@angular/platform-browser';
@@ -16,6 +16,7 @@ import { ThemeService } from '../../services/theme.service';
 export class LandingComponent {
   private meta = inject(Meta);
   private title = inject(Title);
+  private destroyRef = inject(DestroyRef);
 
   private el = inject(ElementRef);
   public pwaService = inject(PwaService);
@@ -26,24 +27,39 @@ export class LandingComponent {
   private phraseIndex = 0;
   private charIndex = 0;
   private isDeleting = false;
+  private destroyed = false;
+  private typeTimer: ReturnType<typeof setTimeout> | null = null;
+  private observerTimer: ReturnType<typeof setTimeout> | null = null;
+  private intersectionObserver: IntersectionObserver | null = null;
+  private scrollHandler: (() => void) | null = null;
 
-    constructor() {
-        const name = this.pwaService.appName();
-        this.title.setTitle(`${name} | High-Precision Financial Dashboard`);
-        this.meta.addTags([
-            { name: 'description', content: `${name} is a minimalist, high-precision financial dashboard for tracking expenses, investments, and net worth with secure portfolio analytics and budget planning.` },
-            { name: 'keywords', content: `${name}, personal finance tracker, expense tracker, net worth dashboard, portfolio management, budget planning, investment analytics` },
-            { property: 'og:title', content: `${name} | Financial Dashboard & Portfolio Tracker` },
-            { property: 'og:description', content: 'A high-precision financial dashboard for tracking spending, investments, and net worth with secure analytics.' },
-            { property: 'og:type', content: 'website' }
-        ]);
+  constructor() {
+    const name = this.pwaService.appName();
+    this.title.setTitle(`${name} | High-Precision Financial Dashboard`);
+    this.meta.updateTag({
+      name: 'description',
+      content: `${name} is a minimalist, high-precision financial dashboard for tracking expenses, investments, and net worth with secure portfolio analytics and budget planning.`,
+    });
+    this.meta.updateTag({
+      name: 'keywords',
+      content: `${name}, personal finance tracker, expense tracker, net worth dashboard, portfolio management, budget planning, investment analytics`,
+    });
+    this.meta.updateTag({
+      property: 'og:title',
+      content: `${name} | Financial Dashboard & Portfolio Tracker`,
+    });
+    this.meta.updateTag({
+      property: 'og:description',
+      content: 'A high-precision financial dashboard for tracking spending, investments, and net worth with secure analytics.',
+    });
+    this.meta.updateTag({ property: 'og:type', content: 'website' });
 
     // Start Typewriter
     this.type();
 
     // Smooth scroll handling for active state & animations
     if (typeof window !== 'undefined') {
-      const observer = new IntersectionObserver((entries) => {
+      this.intersectionObserver = new IntersectionObserver((entries) => {
         entries.forEach(entry => {
           if (entry.isIntersecting) {
             const target = entry.target as HTMLElement;
@@ -61,26 +77,47 @@ export class LandingComponent {
       }, { threshold: 0.1 });
 
       // Observe segments
-      setTimeout(() => {
+      this.observerTimer = setTimeout(() => {
+        if (this.destroyed) return;
         const sections = ['about', 'solutions'];
         sections.forEach(id => {
           const sectionEl = document.getElementById(id);
           if (sectionEl) {
             sectionEl.classList.add('animate-trigger');
             sectionEl.querySelectorAll('.solution-card').forEach(card => card.classList.add('animate-trigger'));
-            observer.observe(sectionEl);
+            this.intersectionObserver?.observe(sectionEl);
           }
         });
       }, 500);
 
       this.initScrollTracking();
     }
+
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      if (this.typeTimer !== null) {
+        clearTimeout(this.typeTimer);
+        this.typeTimer = null;
+      }
+      if (this.observerTimer !== null) {
+        clearTimeout(this.observerTimer);
+        this.observerTimer = null;
+      }
+      if (this.intersectionObserver) {
+        this.intersectionObserver.disconnect();
+        this.intersectionObserver = null;
+      }
+      if (this.scrollHandler) {
+        this.el.nativeElement?.removeEventListener('scroll', this.scrollHandler);
+        this.scrollHandler = null;
+      }
+    });
   }
 
   private initScrollTracking() {
     const scrollContainer = this.el.nativeElement;
-    
-    scrollContainer.addEventListener('scroll', () => {
+
+    this.scrollHandler = () => {
       // Active link tracking
       const sections = ['about', 'solutions'];
       let activeSectionId = '';
@@ -102,14 +139,17 @@ export class LandingComponent {
           link.classList.add('active');
         }
       });
-    }, { passive: true });
+    };
+
+    scrollContainer.addEventListener('scroll', this.scrollHandler, { passive: true });
   }
 
   scrollToTop() {
     this.el.nativeElement.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  scrollToSection(id: string) {
+  scrollToSection(id: string, event?: Event) {
+    event?.preventDefault();
     const el = document.getElementById(id);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -117,6 +157,7 @@ export class LandingComponent {
   }
 
   private type() {
+    if (this.destroyed) return;
     const fullPhrase = this.phrases[this.phraseIndex % this.phrases.length];
 
     if (this.isDeleting) {
@@ -142,6 +183,6 @@ export class LandingComponent {
       typeSpeed = 500;
     }
 
-    setTimeout(() => this.type(), typeSpeed);
+    this.typeTimer = setTimeout(() => this.type(), typeSpeed);
   }
 }

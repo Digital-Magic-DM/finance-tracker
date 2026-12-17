@@ -330,22 +330,22 @@
     @if (growwStocksAssets().length > 0) {
       <div class="groww-grid-table unified-grid-table desktop-only">
         <div class="stocks-grid-header unified-grid-header">
-          <div class="col-head-company sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'name'" (click)="toggleSort('name')">
+          <div class="col-head-company sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('stocks') === 'name'" (click)="toggleSort('stocks', 'name')">
             <span>Company</span>
-            <span class="material-icons sort-caret">{{ getSortIcon('name') }}</span>
+            <span class="material-icons sort-caret">{{ getSortIcon('stocks', 'name') }}</span>
           </div>
           <div class="col-head-trend">Trend</div>
-          <div class="col-head-market sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'dayGain'" (click)="toggleSort('dayGain')">
+          <div class="col-head-market sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('stocks') === 'dayGain'" (click)="toggleSort('stocks', 'dayGain')">
             <span>Market price (1D%)</span>
-            <span class="material-icons sort-caret">{{ getSortIcon('dayGain') }}</span>
+            <span class="material-icons sort-caret">{{ getSortIcon('stocks', 'dayGain') }}</span>
           </div>
-          <div class="col-head-returns sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'gain'" (click)="toggleSort('gain')">
+          <div class="col-head-returns sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('stocks') === 'gain'" (click)="toggleSort('stocks', 'gain')">
             <span>Returns (%)</span>
-            <span class="material-icons sort-caret">{{ getSortIcon('gain') }}</span>
+            <span class="material-icons sort-caret">{{ getSortIcon('stocks', 'gain') }}</span>
           </div>
-          <div class="col-head-value sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'value'" (click)="toggleSort('value')">
+          <div class="col-head-value sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('stocks') === 'value'" (click)="toggleSort('stocks', 'value')">
             <span>Current (Invested)</span>
-            <span class="material-icons sort-caret">{{ getSortIcon('value') }}</span>
+            <span class="material-icons sort-caret">{{ getSortIcon('stocks', 'value') }}</span>
           </div>
           <div class="col-head-actions"></div>
         </div>
@@ -608,22 +608,22 @@
       @if (growwMfAssets().length > 0) {
         <div class="groww-grid-table unified-grid-table desktop-only">
           <div class="mf-grid-header unified-grid-header">
-            <div class="col-head-company sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'name'" (click)="toggleSort('name')">
+            <div class="col-head-company sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('mf') === 'name'" (click)="toggleSort('mf', 'name')">
               <span>Fund name</span>
-              <span class="material-icons sort-caret">{{ getSortIcon('name') }}</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('mf', 'name') }}</span>
             </div>
             <div class="col-head-xirr">XIRR (%)</div>
-            <div class="col-head-market sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'dayGain'" (click)="toggleSort('dayGain')">
+            <div class="col-head-market sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('mf') === 'dayGain'" (click)="toggleSort('mf', 'dayGain')">
               <span>Day change (%)</span>
-              <span class="material-icons sort-caret">{{ getSortIcon('dayGain') }}</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('mf', 'dayGain') }}</span>
             </div>
-            <div class="col-head-returns sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'gain'" (click)="toggleSort('gain')">
+            <div class="col-head-returns sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('mf') === 'gain'" (click)="toggleSort('mf', 'gain')">
               <span>Returns (%)</span>
-              <span class="material-icons sort-caret">{{ getSortIcon('gain') }}</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('mf', 'gain') }}</span>
             </div>
-            <div class="col-head-value sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'value'" (click)="toggleSort('value')">
+            <div class="col-head-value sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('mf') === 'value'" (click)="toggleSort('mf', 'value')">
               <span>Current (Invested)</span>
-              <span class="material-icons sort-caret">{{ getSortIcon('value') }}</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('mf', 'value') }}</span>
             </div>
             <div class="col-head-actions"></div>
           </div>
@@ -881,12 +881,6 @@
             <span class="material-icons analyse-icon">query_stats</span>
             <span class="analyse-text">Analyse</span>
           </button>
-          @if (onlyBondsAssets().length > 0) {
-            <button type="button" class="btn-hero-analyse" title="Payout Schedule & Cash Flow">
-              <span class="material-icons analyse-icon">calendar_today</span>
-              <span class="analyse-text">Payout</span>
-            </button>
-          }
         </div>
       </app-hero-summary-card>
     }
@@ -924,21 +918,21 @@
         }
         <div class="groww-grid-table unified-grid-table desktop-only">
           <div class="bonds-grid-header unified-grid-header">
-            <div class="col-head-company sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'name'" (click)="toggleSort('name')">
+            <div class="col-head-company sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('bonds') === 'name'" (click)="toggleSort('bonds', 'name')">
               <span>Bond</span>
-              <span class="material-icons sort-caret">{{ getSortIcon('name') }}</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('bonds', 'name') }}</span>
             </div>
-            <div class="col-head-upcoming sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'upcoming'" (click)="toggleSort('upcoming')">
+            <div class="col-head-upcoming sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('bonds') === 'upcoming'" (click)="toggleSort('bonds', 'upcoming')">
               <span>Upcoming (Tenure left)</span>
-              <span class="material-icons sort-caret">{{ getSortIcon('upcoming') }}</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('bonds', 'upcoming') }}</span>
             </div>
-            <div class="col-head-received sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'received'" (click)="toggleSort('received')">
+            <div class="col-head-received sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('bonds') === 'received'" (click)="toggleSort('bonds', 'received')">
               <span>Received (Interest)</span>
-              <span class="material-icons sort-caret">{{ getSortIcon('received') }}</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('bonds', 'received') }}</span>
             </div>
-            <div class="col-head-maturity sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'invested'" (click)="toggleSort('invested')">
+            <div class="col-head-maturity sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('bonds') === 'invested'" (click)="toggleSort('bonds', 'invested')">
               <span>Invested (Maturity)</span>
-              <span class="material-icons sort-caret">{{ getSortIcon('invested') }}</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('bonds', 'invested') }}</span>
             </div>
             <div class="col-head-actions"></div>
           </div>
@@ -1117,21 +1111,21 @@
         }
         <div class="groww-grid-table unified-grid-table desktop-only">
           <div class="bonds-grid-header unified-grid-header">
-            <div class="col-head-company sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'name'" (click)="toggleSort('name')">
+            <div class="col-head-company sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('bank') === 'name'" (click)="toggleSort('bank', 'name')">
               <span>Account / Deposit</span>
-              <span class="material-icons sort-caret">{{ getSortIcon('name') }}</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('bank', 'name') }}</span>
             </div>
-            <div class="col-head-upcoming sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'interestRate'" (click)="toggleSort('interestRate')">
+            <div class="col-head-upcoming sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('bank') === 'interestRate'" (click)="toggleSort('bank', 'interestRate')">
               <span>Interest Rate</span>
-              <span class="material-icons sort-caret">{{ getSortIcon('interestRate') }}</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('bank', 'interestRate') }}</span>
             </div>
-            <div class="col-head-received sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'annualInterest'" (click)="toggleSort('annualInterest')">
+            <div class="col-head-received sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('bank') === 'annualInterest'" (click)="toggleSort('bank', 'annualInterest')">
               <span>Est. Annual Interest</span>
-              <span class="material-icons sort-caret">{{ getSortIcon('annualInterest') }}</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('bank', 'annualInterest') }}</span>
             </div>
-            <div class="col-head-maturity sortable-th unified-sort-th" [class.is-sorted]="sortField() === 'value'" (click)="toggleSort('value')">
+            <div class="col-head-maturity sortable-th unified-sort-th" [class.is-sorted]="sortFieldFor('bank') === 'value'" (click)="toggleSort('bank', 'value')">
               <span>Current Balance</span>
-              <span class="material-icons sort-caret">{{ getSortIcon('value') }}</span>
+              <span class="material-icons sort-caret">{{ getSortIcon('bank', 'value') }}</span>
             </div>
             <div class="col-head-actions"></div>
           </div>

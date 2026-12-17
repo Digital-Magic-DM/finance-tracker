@@ -1,7 +1,9 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { AiService } from './ai.service';
+import { AuthService } from './auth.service';
+import { McpAuthService } from './mcp-auth.service';
 
 /**
  * OpenFIGI Mapping request and response types (aligned with gadicc/openfigi & OpenFIGI v3 schema)
@@ -54,6 +56,8 @@ export interface BondDetails {
 export class BondLookupService {
   private http = inject(HttpClient);
   private aiService = inject(AiService);
+  private authService = inject(AuthService);
+  private mcpAuth = inject(McpAuthService);
 
   /**
    * Validate ISIN format (12 alphanumeric characters, starting with 2 letter country code)
@@ -101,17 +105,34 @@ export class BondLookupService {
 
     const payload: OpenFigiMappingJob[] = [{ idType: 'ID_ISIN', idValue: isin }];
 
-    // Candidate endpoints: Angular dev-server proxy or direct
-    const endpoints = [
-      '/api/openfigi/mapping',
-      'https://api.openfigi.com/v3/mapping',
-    ];
+    // Candidate endpoints: localhost dev proxy on dev, authenticated Render proxy in production
+    const isLocalhost =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    const idToken = await this.authService.getIdToken();
 
-    for (const url of endpoints) {
+    const attempts: Array<{ url: string; headers: HttpHeaders }> = [];
+    if (isLocalhost) {
+      attempts.push({
+        url: '/api/openfigi/mapping',
+        headers: new HttpHeaders({ 'Content-Type': 'application/json' }),
+      });
+    }
+    if (idToken) {
+      attempts.push({
+        url: `${this.mcpAuth.serverBaseUrl}/api/openfigi/mapping`,
+        headers: new HttpHeaders({
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        }),
+      });
+    }
+
+    for (const attempt of attempts) {
       try {
         const res = await firstValueFrom(
-          this.http.post<OpenFigiResult[]>(url, payload, {
-            headers: { 'Content-Type': 'application/json' },
+          this.http.post<OpenFigiResult[]>(attempt.url, payload, {
+            headers: attempt.headers,
           })
         );
         const item = res?.[0]?.data?.[0];

@@ -9,7 +9,14 @@ import { TransactionService } from './transaction.service';
 import { GoogleFinanceService } from './google-finance.service';
 import { PriceService } from './price.service';
 import { SnapshotService } from './snapshot.service';
-import { AssetType, TransactionType, EssentialsProfile } from '../models/finance.models';
+import { TransactionType, EssentialsProfile } from '../models/finance.models';
+import {
+    computeEmergencyRunwayMonths,
+    computeLiquidAssetsInr,
+    computeMonthlyLivingExpense,
+    getAssetInrValue,
+} from '../shared/utils/portfolio-summary.util';
+import { parseDateSafe } from '../shared/utils/date.util';
 
 @Injectable({ providedIn: 'root' })
 export class EssentialsService {
@@ -44,34 +51,15 @@ export class EssentialsService {
     transactions = toSignal(this.txService.getTransactions(), { initialValue: [] });
     snapshots = toSignal(this.snapshotService.getSnapshots(), { initialValue: [] });
 
-    // Baseline fallbacks when transactions are sparse and no profile override is set
-    readonly defaultMonthlyExpense = 50000;
-    readonly defaultMonthlyIncome = 100000;
-
-    // 1. Effective Monthly Expense (Profile override -> Transaction average -> Baseline fallback)
-    avgMonthlyExpense = computed(() => {
-        const txs = this.transactions()
-            .filter(t => t.type === TransactionType.Expense || t.type === TransactionType.Buy);
-        
-        if (txs.length === 0) return 0;
-
-        const total = txs.reduce((s, t) => s + t.amount, 0);
-        const months = new Set(txs.map(t => {
-            const d = t.date instanceof Date ? t.date : new Date((t.date as any).seconds * 1000 || t.date);
-            return `${d.getMonth()}-${d.getFullYear()}`;
-        })).size || 1;
-
-        return Math.round(total / months);
-    });
+    // Unified Emergency Runway & Expense computations (0 when unconfigured/empty rather than fake constants)
+    avgMonthlyExpense = computed(() => computeMonthlyLivingExpense(this.transactions()));
 
     effectiveMonthlyExpense = computed(() => {
         const profile = this.profile();
         if (profile?.monthlyExpenseOverride && profile.monthlyExpenseOverride > 0) {
             return profile.monthlyExpenseOverride;
         }
-        const txExpense = this.avgMonthlyExpense();
-        if (txExpense > 0) return txExpense;
-        return this.defaultMonthlyExpense;
+        return this.avgMonthlyExpense();
     });
 
     isExpenseEstimated = computed(() => {
@@ -80,22 +68,27 @@ export class EssentialsService {
         return this.avgMonthlyExpense() === 0;
     });
 
-    // 2. Effective Monthly Income (Profile override -> Transaction income -> Expense-derived fallback)
+    // 2. Effective Monthly Income (Profile override -> Transaction Income average -> 0)
     effectiveMonthlyIncome = computed(() => {
         const profile = this.profile();
         if (profile?.monthlyIncomeOverride && profile.monthlyIncomeOverride > 0) {
             return profile.monthlyIncomeOverride;
         }
-        const incomeTxs = this.transactions().filter(t => t.type === TransactionType.Income || t.type === TransactionType.Sell);
+        const incomeTxs = this.transactions().filter(t => t.type === TransactionType.Income);
         if (incomeTxs.length > 0) {
-            const monthsObserved = new Set(incomeTxs.map(t => {
-                const d = t.date instanceof Date ? t.date : new Date((t.date as any).seconds * 1000 || t.date);
-                return `${d.getMonth()}-${d.getFullYear()}`;
-            })).size || 1;
-            const avg = incomeTxs.reduce((s, t) => s + t.amount, 0) / monthsObserved;
-            if (avg > 0) return Math.round(avg);
+            const monthsObserved = new Set<string>();
+            let sum = 0;
+            for (const t of incomeTxs) {
+                const d = parseDateSafe(t.date);
+                if (!d) continue;
+                monthsObserved.add(`${d.getFullYear()}-${d.getMonth() + 1}`);
+                sum += Number(t.amount) || 0;
+            }
+            if (monthsObserved.size > 0 && sum > 0) {
+                return Math.round(sum / monthsObserved.size);
+            }
         }
-        return Math.round(Math.max(this.effectiveMonthlyExpense() * 1.6, this.defaultMonthlyIncome));
+        return 0;
     });
 
     // 3. Savings Rate (%)
@@ -106,29 +99,18 @@ export class EssentialsService {
         return Math.max(0, Math.min(100, Math.round(((inc - exp) / inc) * 100)));
     });
 
-    // 4. Liquid Assets Total (Cash + Fixed Deposits + isLiquid assets + Liquid/Overnight/Arbitrage Mutual Funds)
-    liquidAssetsTotal = computed(() => {
-        return this.assets()
-            .filter(a => {
-                if (a.type === AssetType.Cash || a.type === AssetType.SavingsAccount || a.type === AssetType.FixedDeposit || a.isLiquid) return true;
-                if (a.type === AssetType.MutualFund) {
-                    const n = (a.name || '').toLowerCase();
-                    return /liquid|overnight|arbitrage|money market|savings fund|cash/i.test(n);
-                }
-                return false;
-            })
-            .reduce((s, a) => {
-                const cp = a.currentPrice > 0 ? a.currentPrice : (a.type === AssetType.Cash || a.type === AssetType.SavingsAccount || a.type === AssetType.RealEstate || a.type === AssetType.Bond || a.type === AssetType.FixedDeposit ? a.buyPrice : 0);
-                const fx = this.priceService.isUSAsset(a) ? this.googleFinance.usdToInrRate() : 1;
-                return s + (a.quantity * cp * fx);
-            }, 0);
-    });
+    // 4. Liquid Assets Total (Cash + Savings + FDs + Liquid/Overnight/Arbitrage MFs + isLiquid in INR)
+    liquidAssetsTotal = computed(() =>
+        computeLiquidAssetsInr(
+            this.assets(),
+            (a) => (this.priceService.isUSAsset(a) ? this.googleFinance.usdToInrRate() : 1)
+        )
+    );
 
     // 5. Emergency Runway (Months)
-    runwayMonths = computed(() => {
-        const expense = this.effectiveMonthlyExpense();
-        return expense > 0 ? (this.liquidAssetsTotal() / expense) : 0;
-    });
+    runwayMonths = computed(() =>
+        computeEmergencyRunwayMonths(this.liquidAssetsTotal(), this.effectiveMonthlyExpense())
+    );
 
     // 5.1 Configured Target Runway (Defaults to 6 months if not specified)
     targetRunwayMonths = computed(() => {
@@ -162,11 +144,10 @@ export class EssentialsService {
 
     // 5.3 Current Net Worth
     currentNetWorth = computed(() => {
-        return this.assets().reduce((s, a) => {
-            const cp = a.currentPrice > 0 ? a.currentPrice : (a.type === AssetType.Cash || a.type === AssetType.SavingsAccount || a.type === AssetType.RealEstate || a.type === AssetType.Bond || a.type === AssetType.FixedDeposit ? a.buyPrice : 0);
-            const fx = this.priceService.isUSAsset(a) ? this.googleFinance.usdToInrRate() : 1;
-            return s + (a.quantity * cp * fx);
-        }, 0);
+        return this.assets().reduce(
+            (s, a) => s + getAssetInrValue(a, this.priceService.isUSAsset(a) ? this.googleFinance.usdToInrRate() : 1),
+            0
+        );
     });
 
     // 6. FI Target Net Worth (Multiplier x Annual Expense)

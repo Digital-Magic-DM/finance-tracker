@@ -187,37 +187,6 @@
     }
 
     <!-- Step 3: Done -->
-    @if (step() === 'done') {
-      <div class="modal-body done-body">
-        <div class="done-check">
-          <span class="material-icons">check_circle</span>
-        </div>
-        <h3>Import Complete!</h3>
-        <p class="done-summary">
-          @if (importedCount() > 0) {
-            <span><strong>{{ importedCount() }}</strong> new asset{{ importedCount() !== 1 ? 's' : '' }} added</span>
-          }
-          @if (importedCount() > 0 && updatedCount() > 0) {
-            <span> · </span>
-          }
-          @if (updatedCount() > 0) {
-            <span><strong>{{ updatedCount() }}</strong> existing asset{{ updatedCount() !== 1 ? 's' : '' }} updated</span>
-          }
-          @if (skippedCount() > 0) {
-            <span> · </span>
-            <span><strong>{{ skippedCount() }}</strong> skipped</span>
-          }
-        </p>
-        <div class="done-actions">
-          <button class="btn btn-ghost" (click)="reset()">
-            <span class="material-icons" style="font-size: 18px">add</span> Import More
-          </button>
-          <button class="btn btn-primary" (click)="close()">
-            <span class="material-icons" style="font-size: 18px">done</span> Done
-          </button>
-        </div>
-      </div>
-    }
   </div>
 
   <!-- Prompt Modal: Ask Add or Update before executing -->

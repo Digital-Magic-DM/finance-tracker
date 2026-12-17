@@ -1,13 +1,12 @@
 import { Injectable, inject } from '@angular/core';
-import * as XLSX from 'xlsx';
 import { TransactionService } from './transaction.service';
 import { Transaction, TransactionType } from '../models/finance.models';
 import { firstValueFrom } from 'rxjs';
 import * as pdfjsLib from 'pdfjs-dist';
+import { parseSpreadsheetBuffer } from '../shared/utils/spreadsheet-parser.util';
 
-// Configure PDF.js worker
-// @ts-ignore - The dynamic import warning is suppressed for Vite
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
+// Configure self-hosted PDF.js worker (CSP-safe & offline-capable)
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/assets/pdf.worker.min.mjs';
 
 export interface ParsedTransactionRow {
     selected: boolean;
@@ -23,7 +22,7 @@ export interface TransactionImportResult {
  */
 const DATE_SYNONYMS = ['date', 'transaction date', 'txn date', 'value date', 'date of transaction', 'posting date'];
 const DESC_SYNONYMS = ['description', 'narration', 'transaction details', 'remarks', 'particulars', 'payee', 'name'];
-const AMOUNT_SYNONYMS = ['amount', 'transaction amount', 'value', 'txn amount', 'balance'];
+const AMOUNT_SYNONYMS = ['amount', 'transaction amount', 'value', 'txn amount'];
 const DEBIT_SYNONYMS = ['debit', 'withdrawal', 'out', 'payment', 'dr'];
 const CREDIT_SYNONYMS = ['credit', 'deposit', 'in', 'receipt', 'cr'];
 const CATEGORY_SYNONYMS = ['category', 'type', 'transaction type', 'tag'];
@@ -36,20 +35,18 @@ export class TransactionImportService {
     async parseFile(file: File): Promise<TransactionImportResult> {
         const ext = file.name.split('.').pop()?.toLowerCase();
         
-        if (ext === 'pdf') {
+        if (ext === 'pdf' || file.type === 'application/pdf') {
             return this.parsePdf(file);
         }
 
         const data = await this.readFileAsArrayBuffer(file);
-        const workbook = XLSX.read(data, { type: 'array', cellDates: true });
+        const sheets = await parseSpreadsheetBuffer(data, file.name);
         
         let bestRows: ParsedTransactionRow[] = [];
         let maxMatches = 0;
 
-        for (const name of workbook.SheetNames) {
-            const sheet = workbook.Sheets[name];
-            const allRows: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
-            
+        for (const sheet of sheets) {
+            const allRows: any[][] = sheet.rows || [];
             const { headerIndex, headers, matchScore } = this.findHeaderRow(allRows);
             if (headerIndex >= 0 && matchScore > maxMatches) {
                 const parsed = this.parseSheetRows(allRows, headerIndex, headers);
@@ -97,12 +94,21 @@ export class TransactionImportService {
 
     private async applyDeduplication(parsedRows: ParsedTransactionRow[]): Promise<TransactionImportResult> {
         const existingTx = await firstValueFrom(this.transactionService.getTransactions()) as Transaction[];
-        const existingHashes = new Set(existingTx.map(t => this.generateHash(t)));
+        const existingCounts = new Map<string, number>();
+        for (const t of existingTx) {
+            const h = this.generateHash(t);
+            existingCounts.set(h, (existingCounts.get(h) || 0) + 1);
+        }
 
-        const results = parsedRows.map(row => ({
-            ...row,
-            selected: !existingHashes.has(this.generateHash(row.transaction))
-        }));
+        const results = parsedRows.map(row => {
+            const h = this.generateHash(row.transaction);
+            const remaining = existingCounts.get(h) || 0;
+            if (remaining > 0) {
+                existingCounts.set(h, remaining - 1);
+                return { ...row, selected: false };
+            }
+            return { ...row, selected: true };
+        });
 
         return { rows: results };
     }
@@ -150,14 +156,19 @@ export class TransactionImportService {
                 }
             } else if (amtIdx >= 0) {
                 const rawVal = row[amtIdx];
+                const rawText = typeof rawVal === 'string' ? rawVal.trim() : '';
+                const isDebitText = /\b(?:dr|debit)\b\.?$/i.test(rawText) || /^\(.*\)$/.test(rawText) || rawText.startsWith('-');
+                const isCreditText = /\b(?:cr|credit)\b\.?$/i.test(rawText);
                 const rawAmount = this.num(rawVal);
                 amount = Math.abs(rawAmount);
-                // positive amount -> Income, negative amount -> Expense
-                type = rawAmount >= 0 ? TransactionType.Income : TransactionType.Expense;
-                
-                // Special check: if the raw string literally starts with '-', it's an expense regardless of Math.abs
-                if (typeof rawVal === 'string' && rawVal.trim().startsWith('-')) {
+                if (amount <= 0) continue;
+
+                if (isDebitText) {
                     type = TransactionType.Expense;
+                } else if (isCreditText) {
+                    type = TransactionType.Income;
+                } else {
+                    type = rawAmount < 0 ? TransactionType.Expense : TransactionType.Income;
                 }
             } else {
                 continue;
@@ -218,18 +229,27 @@ export class TransactionImportService {
 
     private parseDate(val: any): Date {
         if (!val) return new Date();
-        if (val instanceof Date) return val;
+        if (val instanceof Date && !isNaN(val.getTime())) return val;
         
         if (typeof val === 'number') {
             return new Date(Math.round((val - 25569) * 86400 * 1000));
         }
 
         const strVal = String(val).trim();
-        // Handle formats like "1 February 2026"
+        // Match DD/MM/YYYY or DD-MM-YYYY explicitly before native Date fallback
+        const dmyMatch = strVal.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})$/);
+        if (dmyMatch) {
+            const day = parseInt(dmyMatch[1], 10);
+            const month = parseInt(dmyMatch[2], 10) - 1;
+            let year = parseInt(dmyMatch[3], 10);
+            if (year < 100) year += 2000;
+            const parsed = new Date(year, month, day);
+            if (!isNaN(parsed.getTime())) return parsed;
+        }
+
         const d = new Date(strVal);
         if (!isNaN(d.getTime())) return d;
 
-        // Fallback for custom formats if necessary, but standard Date often handles "1 February 2026"
         return new Date();
     }
 
@@ -238,8 +258,12 @@ export class TransactionImportService {
     private num(val: any): number {
         if (typeof val === 'number') return val;
         if (!val) return 0;
-        const cleaned = String(val).replace(/[₹$,\s]|Rs\.?/gi, '');
-        return parseFloat(cleaned) || 0;
+        let text = String(val).trim();
+        const isParenNeg = /^\((.*)\)$/.test(text);
+        if (isParenNeg) text = text.slice(1, -1);
+        const cleaned = text.replace(/[₹$,\s]|Rs\.?|\b(?:dr|cr|debit|credit)\b\.?/gi, '');
+        const parsed = parseFloat(cleaned) || 0;
+        return isParenNeg ? -Math.abs(parsed) : parsed;
     }
 
     private generateHash(tx: Omit<Transaction, 'id'> | Transaction): string {
@@ -252,8 +276,10 @@ export class TransactionImportService {
         } else {
             d = new Date(dateRaw as any);
         }
-        
-        const dateStr = isNaN(d.getTime()) ? 'invalid' : d.toISOString().split('T')[0];
+
+        const dateStr = isNaN(d.getTime())
+            ? 'invalid'
+            : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         const desc = tx.description.toLowerCase().trim();
         const amt = Number(tx.amount).toFixed(2);
         return `${dateStr}|${desc}|${amt}`;

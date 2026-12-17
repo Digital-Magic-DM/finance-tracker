@@ -131,7 +131,7 @@ export class EssentialsComponent {
                     termCover: current.insurance?.termCover || 0,
                     healthCover: current.insurance?.healthCover || 0
                 },
-                monthlyExpenseOverride: current.monthlyExpenseOverride || (this.essentialsService.avgMonthlyExpense() || 0),
+                monthlyExpenseOverride: current.monthlyExpenseOverride || 0,
                 monthlyIncomeOverride: current.monthlyIncomeOverride || 0,
                 targetRunwayMonths: current.targetRunwayMonths || 6,
                 startingNetWorth: current.startingNetWorth || 0,

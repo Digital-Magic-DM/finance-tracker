@@ -11,8 +11,7 @@ import { SnackbarService } from '../../services/snackbar.service';
 import { TickerRegistryService } from '../../services/ticker-registry.service';
 import { BondLookupService } from '../../services/bond-lookup.service';
 import { CompanyLogoService } from '../../services/company-logo.service';
-import { SnapshotService } from '../../services/snapshot.service';
-import { Asset, AssetType, ASSET_COLORS, getAssetAppSource } from '../../models/finance.models';
+import { Asset, AssetType, getAssetAppSource } from '../../models/finance.models';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ImportDataComponent } from '../settings/import-data/import-data.component';
 import { LocationPickerComponent } from '../../shared/location-picker/location-picker.component';
@@ -25,6 +24,7 @@ import {
     EmptyStateComponent,
 } from '../../shared/ui';
 import { SipService } from '../../services/sip.service';
+import { toLocalDateKey } from '../../shared/utils/date.util';
 import {
     computePortfolioSummary,
     getAssetInrCost,
@@ -49,26 +49,7 @@ type AssetSortField =
     | 'interestRate'
     | 'annualInterest';
 
-interface AssetGroup {
-    type: string;
-    label: string;
-    assets: Asset[];
-    totalValue: number;
-    totalInvested: number;
-    totalGain: number;
-    gainPct: number;
-    totalDaysGain: number;
-    daysGainPct: number;
-    hasDayChange: boolean;
-    allocation: number;
-    color: string;
-    expanded: boolean;
-    currency: 'INR' | 'USD';
-    totalValueINR?: number;
-    totalInvestedINR?: number;
-    totalDaysGainINR?: number;
-    lastUpdated?: string;
-}
+type AssetTableSegment = 'stocks' | 'mf' | 'bonds' | 'bank';
 
 @Component({
     selector: 'app-assets',
@@ -99,7 +80,6 @@ export class AssetsComponent implements OnInit {
     private bondLookupService = inject(BondLookupService);
     private snackbar = inject(SnackbarService);
     public logoService = inject(CompanyLogoService);
-    private snapshotService = inject(SnapshotService);
     public sipService = inject(SipService);
     private ngZone = inject(NgZone);
     private cdr = inject(ChangeDetectorRef);
@@ -116,10 +96,14 @@ export class AssetsComponent implements OnInit {
 
     constructor() {
         effect(() => {
-            const suggestions = this.stockSuggestions();
             const modalOpen = this.showModal();
             const type = this.form().type;
+            const exchange = this.stockExchange();
             const isStockSearchActive = modalOpen && (type === AssetType.Stock || type === AssetType.ETF);
+            if (isStockSearchActive) {
+                void this.loadStockData(exchange);
+            }
+            const suggestions = this.stockSuggestions();
             const menu = this.stockSuggMenu();
             if (!menu) return;
 
@@ -134,10 +118,6 @@ export class AssetsComponent implements OnInit {
             }
         });
     }
-
-    // Portfolio Analysis Modal (Images 5 & 6)
-    showAnalysisModal = signal(false);
-    analysisTimePeriod = signal<'1M' | '3M' | '6M' | '1Y' | '3Y' | 'ALL'>('1Y');
 
     private isSgbAsset(a: Asset): boolean {
         return (
@@ -182,7 +162,7 @@ export class AssetsComponent implements OnInit {
         if (sub === 'gainers') res = res.filter(a => this.getGain(a) > 0);
         else if (sub === 'losers') res = res.filter(a => this.getGain(a) < 0);
 
-        return this.sortAssetList(res);
+        return this.sortAssetList(res, 'stocks');
     });
 
     growwMfAssets = computed(() => {
@@ -198,7 +178,7 @@ export class AssetsComponent implements OnInit {
         if (sub === 'gainers') list = list.filter(a => this.getGain(a) > 0);
         else if (sub === 'losers') list = list.filter(a => this.getGain(a) < 0);
 
-        return this.sortAssetList(list);
+        return this.sortAssetList(list, 'mf');
     });
 
     growwBondsAssets = computed(() => {
@@ -219,11 +199,11 @@ export class AssetsComponent implements OnInit {
                 (a.subType && a.subType.toLowerCase().includes(q))
             );
         }
-        return this.sortAssetList(list);
+        return this.sortAssetList(list, 'bonds');
     });
 
     onlyBondsAssets = computed(() =>
-        this.growwBondsAssets().filter(a => a.type === AssetType.Bond || a.type === AssetType.Gold)
+        this.growwBondsAssets().filter(a => a.type === AssetType.Bond || this.isSgbAsset(a))
     );
 
     fdOnlyAssets = computed(() =>
@@ -242,14 +222,14 @@ export class AssetsComponent implements OnInit {
                 (a.subType && a.subType.toLowerCase().includes(q))
             );
         }
-        return this.sortAssetList(list);
+        return this.sortAssetList(list, 'bank');
     });
 
     bankAndDepositAssets = computed(() => {
         const tab = this.mainAssetTab();
         if (tab === 'bank_cash') return this.bankCashOnlyAssets();
         if (tab === 'bonds') return this.fdOnlyAssets();
-        return this.sortAssetList([...this.fdOnlyAssets(), ...this.bankCashOnlyAssets()]);
+        return this.sortAssetList([...this.fdOnlyAssets(), ...this.bankCashOnlyAssets()], 'bank');
     });
 
     allVisibleAssets = computed(() => [
@@ -321,26 +301,14 @@ export class AssetsComponent implements OnInit {
 
     bondsReceived = computed(() => {
         return this.growwBondsAssets()
-            .filter(a => a.type === AssetType.Bond || a.type === AssetType.FixedDeposit || a.type === AssetType.Gold)
-            .reduce((sum, a) => {
-                const rate = (a.interestRate || 7.5) / 100;
-                const inv = a.buyPrice * a.quantity;
-                const now = Date.now();
-                const pDate = a.purchaseDate ? new Date(a.purchaseDate).getTime() : (now - 120 * 86400000);
-                const elapsedYears = Math.max(0.08, (now - pDate) / (365.25 * 86400000));
-                return sum + Math.round(inv * rate * elapsedYears);
-            }, 0);
+            .filter(a => a.type === AssetType.Bond || a.type === AssetType.FixedDeposit || this.isSgbAsset(a))
+            .reduce((sum, a) => sum + this.getBondReceivedInterest(a), 0);
     });
 
     bondsUpcoming = computed(() => {
         return this.growwBondsAssets()
-            .filter(a => a.type === AssetType.Bond || a.type === AssetType.FixedDeposit || a.type === AssetType.Gold)
-            .reduce((sum, a) => {
-                const rate = (a.interestRate || 7.5) / 100;
-                const inv = a.buyPrice * a.quantity;
-                const tenureMonths = this.calculateTenureMonths(a.maturityDate) || 33;
-                return sum + Math.round(inv * rate * (tenureMonths / 12));
-            }, 0);
+            .filter(a => a.type === AssetType.Bond || a.type === AssetType.FixedDeposit || this.isSgbAsset(a))
+            .reduce((sum, a) => sum + this.getBondUpcomingInterest(a), 0);
     });
 
     bondsMaturity = computed(() => this.bondsInvested() + this.bondsUpcoming());
@@ -348,17 +316,17 @@ export class AssetsComponent implements OnInit {
     bankSavingsTotal = computed(() =>
         this.bankCashOnlyAssets()
             .filter(a => a.type === AssetType.SavingsAccount)
-            .reduce((sum, a) => sum + this.getAssetValue(a), 0)
+            .reduce((sum, a) => sum + getAssetInrValue(a, this.getFxRate(a)), 0)
     );
 
     bankCashTotal = computed(() =>
         this.bankCashOnlyAssets()
             .filter(a => a.type === AssetType.Cash)
-            .reduce((sum, a) => sum + this.getAssetValue(a), 0)
+            .reduce((sum, a) => sum + getAssetInrValue(a, this.getFxRate(a)), 0)
     );
 
     fdTotal = computed(() =>
-        this.fdOnlyAssets().reduce((sum, a) => sum + (a.buyPrice * a.quantity), 0)
+        this.fdOnlyAssets().reduce((sum, a) => sum + getAssetInrValue(a, this.getFxRate(a)), 0)
     );
 
     bankAnnualInterest = computed(() =>
@@ -541,31 +509,62 @@ export class AssetsComponent implements OnInit {
         ];
     });
 
+    private getFixedIncomeRate(asset: Asset): number {
+        if (asset.type === AssetType.Cash) return 0;
+        if (asset.interestRate !== undefined && asset.interestRate !== null && Number.isFinite(asset.interestRate)) {
+            return Math.max(0, asset.interestRate);
+        }
+        if (asset.type === AssetType.FixedDeposit) return 7.0;
+        if (asset.type === AssetType.SavingsAccount) return 3.5;
+        if (this.isSgbAsset(asset)) return 2.5;
+        if (asset.type === AssetType.Bond) return 7.5;
+        return 0;
+    }
+
     getBondUpcomingInterest(asset: Asset): number {
-        return asset.buyPrice * asset.quantity * ((asset.interestRate || 7.5) / 100) * (this.calculateTenureMonths(asset.maturityDate) / 12);
+        const tenureMonths = this.calculateTenureMonths(asset.maturityDate);
+        if (tenureMonths <= 0) return 0;
+        const rate = this.getFixedIncomeRate(asset) / 100;
+        const inv = getAssetInrCost(asset, this.getFxRate(asset));
+        return Math.round(inv * rate * (tenureMonths / 12));
     }
 
     getBondReceivedInterest(asset: Asset): number {
-        return asset.buyPrice * asset.quantity * ((asset.interestRate || 7.5) / 100) * 0.25;
+        if (!asset.purchaseDate) return 0;
+        const pTime = new Date(asset.purchaseDate).getTime();
+        if (isNaN(pTime)) return 0;
+        const now = Date.now();
+        let endTime = now;
+        if (asset.maturityDate) {
+            const matTime = new Date(asset.maturityDate).getTime();
+            if (!isNaN(matTime)) {
+                endTime = Math.min(now, matTime);
+            }
+        }
+        const elapsedYears = Math.max(0, (endTime - pTime) / (365.25 * 86400000));
+        const rate = this.getFixedIncomeRate(asset) / 100;
+        const inv = getAssetInrCost(asset, this.getFxRate(asset));
+        return Math.round(inv * rate * elapsedYears);
     }
 
     getBondMaturityValue(asset: Asset): number {
-        return asset.buyPrice * asset.quantity * (1 + ((asset.interestRate || 7.5) / 100) * (this.calculateTenureMonths(asset.maturityDate) / 12));
+        return Math.round(getAssetInrCost(asset, this.getFxRate(asset))) + this.getBondUpcomingInterest(asset);
     }
 
     getFdMaturityValue(asset: Asset): number {
-        return asset.buyPrice * asset.quantity * (1 + (this.getBankRate(asset) / 100) * (this.calculateTenureMonths(asset.maturityDate) / 12));
+        const tenureMonths = this.calculateTenureMonths(asset.maturityDate);
+        const rate = this.getBankRate(asset) / 100;
+        const inv = getAssetInrCost(asset, this.getFxRate(asset));
+        return Math.round(inv * (1 + rate * (tenureMonths / 12)));
     }
 
     getBankRate(asset: Asset): number {
-        if (asset.type === AssetType.Cash) return 0;
-        if (asset.interestRate !== undefined && asset.interestRate !== null) return asset.interestRate;
-        return asset.type === AssetType.FixedDeposit ? 7.0 : (asset.type === AssetType.SavingsAccount ? 3.5 : 0);
+        return this.getFixedIncomeRate(asset);
     }
 
     getAnnualInterest(asset: Asset): number {
         if (asset.type === AssetType.Cash) return 0;
-        return this.getAssetValue(asset) * (this.getBankRate(asset) / 100);
+        return getAssetInrValue(asset, this.getFxRate(asset)) * (this.getBankRate(asset) / 100);
     }
 
     getBankAccountBadge(asset: Asset): string {
@@ -587,17 +586,17 @@ export class AssetsComponent implements OnInit {
 
     totalMonthlySipAmount = computed(() => {
         const list = this.activeSipsList();
-        if (list.length === 0) return 4500; // sensible preview
+        if (list.length === 0) return 0;
         return list.reduce((sum, s) => sum + (s.amount || 0), 0);
     });
 
     calculateTenureMonths(maturityDate?: string): number {
-        if (!maturityDate) return 33;
+        if (!maturityDate) return 0;
         const mat = new Date(maturityDate);
-        if (isNaN(mat.getTime())) return 33;
+        if (isNaN(mat.getTime())) return 0;
         const now = new Date();
         const diff = (mat.getFullYear() - now.getFullYear()) * 12 + (mat.getMonth() - now.getMonth());
-        return Math.max(1, diff);
+        return Math.max(0, diff);
     }
 
     getAssetXirr(asset: Asset): number {
@@ -633,12 +632,15 @@ export class AssetsComponent implements OnInit {
 
     getSipDueDate(sip: any): { day: string; month: string } {
         const dayNum = sip.sipDay || 2;
-        const day = String(dayNum).padStart(2, '0');
         const now = new Date();
-        const nextDate = new Date(now.getFullYear(), now.getMonth(), dayNum);
-        if (nextDate.getTime() < now.getTime()) {
-            nextDate.setMonth(nextDate.getMonth() + 1);
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const maxDaysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+        const nextDate = new Date(now.getFullYear(), now.getMonth(), Math.min(dayNum, maxDaysInMonth));
+        if (nextDate.getTime() < startOfToday) {
+            const nextMonthMax = new Date(now.getFullYear(), now.getMonth() + 2, 0).getDate();
+            nextDate.setFullYear(now.getFullYear(), now.getMonth() + 1, Math.min(dayNum, nextMonthMax));
         }
+        const day = String(nextDate.getDate()).padStart(2, '0');
         const month = nextDate.toLocaleString('en-IN', { month: 'short' });
         return { day, month };
     }
@@ -648,14 +650,6 @@ export class AssetsComponent implements OnInit {
         this.router.navigate(['/app/assets/analysis'], {
             queryParams: { tab: this.mainAssetTab() }
         });
-    }
-
-    closeAnalysisModal() {
-        // no-op preserved for backward compatibility
-    }
-
-    setAnalysisTimePeriod(p: '1M' | '3M' | '6M' | '1Y' | '3Y' | 'ALL') {
-        this.analysisTimePeriod.set(p);
     }
 
     setMainAssetTab(tab: 'all' | 'stocks' | 'mutual_funds' | 'bonds' | 'bank_cash') {
@@ -719,7 +713,6 @@ export class AssetsComponent implements OnInit {
         if (deleted.size === 0) return this.assets();
         return this.assets().filter(a => !a.id || !deleted.has(a.id));
     });
-    snapshots = toSignal(this.snapshotService.getSnapshots(), { initialValue: [] });
     showModal = signal(false);
     showImport = signal(false);
     editingId = signal<string | null>(null);
@@ -738,67 +731,66 @@ export class AssetsComponent implements OnInit {
 
     deleteTotalInvested = computed(() => {
         return this.assetsPendingDeletion().reduce(
-            (sum, a) => sum + (a.buyPrice * a.quantity * this.getFxRate(a)),
+            (sum, a) => sum + getAssetInrCost(a, this.getFxRate(a)),
             0
         );
     });
 
     deleteTotalValue = computed(() => {
         return this.assetsPendingDeletion().reduce(
-            (sum, a) => sum + (this.getAssetValue(a) * this.getFxRate(a)),
+            (sum, a) => sum + getAssetInrValue(a, this.getFxRate(a)),
             0
         );
     });
-
-    // View mode: 'cards' (broker holding cards) or 'table' (accordion table)
-    viewMode = signal<'cards' | 'table'>((localStorage.getItem('assetsViewMode') as 'cards' | 'table') || 'table');
-
-    // Single expanded group tracking
-    // All groups expanded by default in table view so users can see all holdings
-    expandedGroups = signal<Set<string>>(new Set([
-        'Overview', 'Stock', 'MutualFund', 'USStock', 'FixedDeposit',
-        'Bond', 'SavingsAccount', 'ETF', 'Gold', 'Crypto', 'RealEstate', 'Cash', 'Other'
-    ]));
 
     assetTypes = Object.values(AssetType);
     AssetType = AssetType;
 
     // Top horizontal tabs & filters
-    selectedCategory = signal<string>('Overview');
     subFilter = signal<'all' | 'investments' | 'gainers' | 'losers'>('all');
     searchQuery = signal<string>('');
-    hideAmounts = signal<boolean>(localStorage.getItem('hideAssetAmounts') === 'true');
-    appFilter = signal<string>('All');
+    hideAmounts = signal<boolean>(this.readHideAmountsPref());
 
-    // Sorting state across Stocks, MF, Bonds, and Bank/FD tables
-    sortField = signal<AssetSortField>('value');
-    sortDirection = signal<'asc' | 'desc'>('desc');
+    // Independent sorting state per table segment
+    tableSorts = signal<Record<AssetTableSegment, { field: AssetSortField; direction: 'asc' | 'desc' }>>({
+        stocks: { field: 'value', direction: 'desc' },
+        mf: { field: 'value', direction: 'desc' },
+        bonds: { field: 'invested', direction: 'desc' },
+        bank: { field: 'value', direction: 'desc' },
+    });
 
-    toggleSort(field: AssetSortField) {
-        if (this.sortField() === field) {
-            this.sortDirection.update((d) => (d === 'asc' ? 'desc' : 'asc'));
-        } else {
-            this.sortField.set(field);
-            this.sortDirection.set(field === 'name' ? 'asc' : 'desc');
+    private readHideAmountsPref(): boolean {
+        try {
+            return typeof localStorage !== 'undefined' && localStorage.getItem('hideAssetAmounts') === 'true';
+        } catch {
+            return false;
         }
     }
 
-    setSortField(field: AssetSortField) {
-        this.sortField.set(field);
+    sortFieldFor(segment: AssetTableSegment): AssetSortField {
+        return this.tableSorts()[segment].field;
     }
 
-    toggleSortDirection() {
-        this.sortDirection.update((d) => (d === 'asc' ? 'desc' : 'asc'));
+    toggleSort(segment: AssetTableSegment, field: AssetSortField) {
+        this.tableSorts.update((prev) => {
+            const cur = prev[segment];
+            const nextDir: 'asc' | 'desc' =
+                cur.field === field
+                    ? (cur.direction === 'asc' ? 'desc' : 'asc')
+                    : (field === 'name' ? 'asc' : 'desc');
+            return { ...prev, [segment]: { field, direction: nextDir } };
+        });
     }
 
-    getSortIcon(field: AssetSortField): string {
-        if (this.sortField() !== field) return 'unfold_more';
-        return this.sortDirection() === 'asc' ? 'arrow_upward' : 'arrow_downward';
+    getSortIcon(segment: AssetTableSegment, field: AssetSortField): string {
+        const cur = this.tableSorts()[segment];
+        if (cur.field !== field) return 'unfold_more';
+        return cur.direction === 'asc' ? 'arrow_upward' : 'arrow_downward';
     }
 
-    sortAssetList(list: Asset[]): Asset[] {
-        const field = this.sortField();
-        const dir = this.sortDirection() === 'asc' ? 1 : -1;
+    sortAssetList(list: Asset[], segment: AssetTableSegment): Asset[] {
+        const { field, direction } = this.tableSorts()[segment];
+        const dir = direction === 'asc' ? 1 : -1;
 
         return [...list].sort((a, b) => {
             let diff = 0;
@@ -810,15 +802,11 @@ export class AssetsComponent implements OnInit {
                     diff = (a.quantity || 0) - (b.quantity || 0);
                     break;
                 case 'invested': {
-                    const invA = (a.buyPrice || 0) * (a.quantity || 0) * this.getFxRate(a);
-                    const invB = (b.buyPrice || 0) * (b.quantity || 0) * this.getFxRate(b);
-                    diff = invA - invB;
+                    diff = getAssetInrCost(a, this.getFxRate(a)) - getAssetInrCost(b, this.getFxRate(b));
                     break;
                 }
                 case 'value': {
-                    const valA = this.getAssetValue(a) * this.getFxRate(a);
-                    const valB = this.getAssetValue(b) * this.getFxRate(b);
-                    diff = valA - valB;
+                    diff = getAssetInrValue(a, this.getFxRate(a)) - getAssetInrValue(b, this.getFxRate(b));
                     break;
                 }
                 case 'gain': {
@@ -832,9 +820,7 @@ export class AssetsComponent implements OnInit {
                     break;
                 }
                 case 'dayGain': {
-                    const dayA = this.getAssetDayGain(a) * this.getFxRate(a);
-                    const dayB = this.getAssetDayGain(b) * this.getFxRate(b);
-                    diff = dayA - dayB;
+                    diff = getAssetInrDayGain(a, this.getFxRate(a)) - getAssetInrDayGain(b, this.getFxRate(b));
                     break;
                 }
                 case 'upcoming': {
@@ -862,14 +848,6 @@ export class AssetsComponent implements OnInit {
         return getAssetAppSource(a);
     }
 
-    availableApps = computed(() => {
-        const apps = new Set<string>();
-        for (const a of this.activeAssets()) {
-            apps.add(this.getAssetApp(a));
-        }
-        return Array.from(apps).sort();
-    });
-
     predefinedApps = ['Manual', 'Groww', 'Zerodha', 'INDmoney', 'Ethos', 'Kotak Cherry', 'Wint Wealth', 'Kuvera', 'AngelOne', 'Other'];
     showCustomApp = signal(false);
 
@@ -885,12 +863,7 @@ export class AssetsComponent implements OnInit {
 
         const exchange = this.stockExchange();
         const data = exchange === 'NSE' ? this.nseData() : this.bseData();
-
-        if (data.length === 0) {
-            // Trigger load
-            this.loadStockData(exchange);
-            return [];
-        }
+        if (data.length === 0) return [];
 
         return data
             .filter(item => item.symbol.includes(query))
@@ -912,6 +885,7 @@ export class AssetsComponent implements OnInit {
     }
 
     onStockSearchFocus(menu?: FloatingMenuTriggerDirective) {
+        void this.loadStockData(this.stockExchange());
         if (menu && this.stockSuggestions().length > 0 && !menu.isOpen()) {
             menu.open();
         }
@@ -951,25 +925,14 @@ export class AssetsComponent implements OnInit {
     toggleHideAmounts() {
         this.hideAmounts.update(v => {
             const next = !v;
-            localStorage.setItem('hideAssetAmounts', String(next));
+            try {
+                if (typeof localStorage !== 'undefined') {
+                    localStorage.setItem('hideAssetAmounts', String(next));
+                }
+            } catch {}
             return next;
         });
     }
-
-    setViewMode(mode: 'cards' | 'table') {
-        this.viewMode.set(mode);
-        localStorage.setItem('assetsViewMode', mode);
-    }
-
-    toggleViewMode() {
-        this.viewMode.update(v => {
-            const next = v === 'cards' ? 'table' : 'cards';
-            localStorage.setItem('assetsViewMode', next);
-            return next;
-        });
-    }
-
-
 
     isUSAsset(a: Asset): boolean {
         return this.priceService.isUSAsset(a);
@@ -978,120 +941,6 @@ export class AssetsComponent implements OnInit {
     isIndianAsset(a: Asset): boolean {
         return !this.isUSAsset(a);
     }
-
-    allIndAssets = computed(() => this.activeAssets().filter(a => this.isIndianAsset(a)));
-    allUsAssets = computed(() => this.activeAssets().filter(a => this.isUSAsset(a)));
-    hasBothMarkets = computed(() => this.allIndAssets().length > 0 && this.allUsAssets().length > 0);
-
-    categories = computed(() => {
-        const assets = this.activeAssets();
-
-        const counts = new Map<string, number>();
-        let hasUS = false;
-        let hasIndStock = false;
-
-        for (const a of assets) {
-            if (this.isUSAsset(a)) {
-                hasUS = true;
-                counts.set('US Stocks', (counts.get('US Stocks') || 0) + 1);
-            } else if (a.type === AssetType.Stock) {
-                hasIndStock = true;
-                counts.set('Indian Stocks', (counts.get('Indian Stocks') || 0) + 1);
-            } else {
-                const t = this.getTypeLabel(a.type || AssetType.Other);
-                counts.set(t, (counts.get(t) || 0) + 1);
-            }
-        }
-
-        const list = [{ label: 'Overview', count: assets.length, key: 'Overview' }];
-
-        if (hasIndStock) {
-            list.push({ label: 'Indian Stocks', count: counts.get('Indian Stocks')!, key: 'Indian Stocks' });
-        }
-        if (hasUS) {
-            list.push({ label: 'US Stocks', count: counts.get('US Stocks')!, key: 'US Stocks' });
-        }
-
-        const standardOrder = ['Savings Account', 'Mutual Funds', 'Fixed Deposits', 'Bonds', 'ETFs', 'Gold', 'Crypto', 'Real Estate', 'Cash', 'Other'];
-        for (const cat of standardOrder) {
-            if (counts.has(cat) && counts.get(cat)! > 0) {
-                list.push({ label: cat, count: counts.get(cat)!, key: cat });
-            }
-        }
-        return list;
-    });
-
-    filteredAssets = computed(() => {
-        let list = this.activeAssets();
-
-        // 1. App Filter
-        const app = this.appFilter();
-        if (app !== 'All') {
-            list = list.filter(a => this.getAssetApp(a) === app);
-        }
-
-        // 2. Category Tab
-        const cat = this.selectedCategory();
-        if (cat === 'Indian Stocks') {
-            list = list.filter(a => this.isIndianAsset(a) && a.type === AssetType.Stock);
-        } else if (cat === 'US Stocks') {
-            list = list.filter(a => this.isUSAsset(a));
-        } else if (cat !== 'Overview') {
-            list = list.filter(a => this.getTypeLabel(a.type || AssetType.Other) === cat);
-        }
-
-        // 4. Search Query
-        const q = this.searchQuery().trim().toLowerCase();
-        if (q) {
-            list = list.filter(a =>
-                (a.name && a.name.toLowerCase().includes(q)) ||
-                (a.symbol && a.symbol.toLowerCase().includes(q)) ||
-                (a.notes && a.notes.toLowerCase().includes(q))
-            );
-        }
-
-        // 5. Sub-filter
-        const sub = this.subFilter();
-        if (sub === 'gainers') {
-            list = list.filter(a => this.getGain(a) > 0);
-        } else if (sub === 'losers') {
-            list = list.filter(a => this.getGain(a) < 0);
-        }
-
-        return this.sortAssetList(list);
-    });
-
-    // Market Sub-collections for Sections
-    filteredIndAssets = computed(() => this.filteredAssets().filter(a => this.isIndianAsset(a)));
-    filteredUsAssets = computed(() => this.filteredAssets().filter(a => this.isUSAsset(a)));
-
-    // Subtotals for IND section
-    indTotalInvested = computed(() =>
-        this.filteredIndAssets().reduce((s, a) => s + (a.buyPrice * a.quantity), 0)
-    );
-    indTotalValue = computed(() =>
-        this.filteredIndAssets().reduce((s, a) => s + ((a.currentPrice > 0 ? a.currentPrice : (this.isNonMarketAsset(a) ? a.buyPrice : 0)) * a.quantity), 0)
-    );
-    indTotalGain = computed(() => this.indTotalValue() - this.indTotalInvested());
-
-    // Subtotals for US section
-    usTotalInvestedUSD = computed(() =>
-        this.filteredUsAssets().reduce((s, a) => s + (a.buyPrice * a.quantity), 0)
-    );
-    usTotalValueUSD = computed(() =>
-        this.filteredUsAssets().reduce((s, a) => s + ((a.currentPrice > 0 ? a.currentPrice : (this.isNonMarketAsset(a) ? a.buyPrice : 0)) * a.quantity), 0)
-    );
-    usTotalGainUSD = computed(() => this.usTotalValueUSD() - this.usTotalInvestedUSD());
-    usTotalGainPct = computed(() => {
-        const inv = this.usTotalInvestedUSD();
-        return inv > 0 ? (this.usTotalGainUSD() / inv) * 100 : 0;
-    });
-    indTotalGainPct = computed(() => {
-        const inv = this.indTotalInvested();
-        return inv > 0 ? (this.indTotalGain() / inv) * 100 : 0;
-    });
-    usTotalValueINR = computed(() => this.usTotalValueUSD() * this.USD_TO_INR);
-    usTotalInvestedINR = computed(() => this.usTotalInvestedUSD() * this.USD_TO_INR);
 
     // FX conversion for multi-currency portfolio aggregate (Live from Google Finance / Open Exchange)
     usdToInrRate = computed(() => this.googleFinance.usdToInrRate());
@@ -1105,27 +954,6 @@ export class AssetsComponent implements OnInit {
 
     getFxRate(a: Asset): number {
         return this.isUSAsset(a) ? this.USD_TO_INR : 1;
-    }
-
-    isViewingUS = computed(() => {
-        return this.selectedCategory() === 'US Stocks';
-    });
-
-    usTotalDaysGainUSD = computed(() => {
-        return this.filteredUsAssets().reduce((s, a) => {
-            const cp = a.currentPrice > 0 ? a.currentPrice : 0;
-            const pct = (a.dailyChange || 0) / 100;
-            return s + (cp * pct * a.quantity);
-        }, 0);
-    });
-
-    usTotalDaysGainPct = computed(() => {
-        const val = this.usTotalValueUSD();
-        return val > 0 ? (this.usTotalDaysGainUSD() / val) * 100 : 0;
-    });
-
-    onSelectCategory(catKey: string) {
-        this.selectedCategory.set(catKey);
     }
 
     // ── Linked Goal Info (Unique Icon & Theme Color) ──
@@ -1178,215 +1006,6 @@ export class AssetsComponent implements OnInit {
         return this.logoService.getFallback(asset);
     }
 
-    totalValue = computed(() =>
-        this.filteredAssets().reduce((s, a) => s + getAssetInrValue(a, this.getFxRate(a)), 0)
-    );
-
-    totalInvested = computed(() =>
-        this.filteredAssets().reduce((s, a) => s + getAssetInrCost(a, this.getFxRate(a)), 0)
-    );
-
-    totalOverallGain = computed(() =>
-        this.totalValue() - this.totalInvested()
-    );
-
-    totalOverallGainPct = computed(() => {
-        const inv = this.totalInvested();
-        return inv > 0 ? (this.totalOverallGain() / inv) * 100 : 0;
-    });
-
-    isHeroGainPositive = computed(() => {
-        return (this.isViewingUS() ? this.usTotalGainUSD() : this.totalOverallGain()) >= 0;
-    });
-
-    totalDaysGain = computed(() => {
-        return this.filteredAssets().reduce((s, a) => s + getAssetInrDayGain(a, this.getFxRate(a)), 0);
-    });
-
-    totalDaysGainPct = computed(() => {
-        const val = this.totalValue();
-        return val > 0 ? (this.totalDaysGain() / val) * 100 : 0;
-    });
-
-    private generateSparklineSvgPath(points: Array<{ x: number; y: number }>): { strokePath: string; fillPath: string; tipX: number; tipY: number } {
-        if (!points || points.length === 0) {
-            return {
-                strokePath: 'M 0,55 L 497,55',
-                fillPath: 'M 0,55 L 497,55 L 497,110 L 0,110 Z',
-                tipX: 497,
-                tipY: 55
-            };
-        }
-
-        if (points.length === 1) {
-            const y = Math.round(points[0].y * 10) / 10;
-            return {
-                strokePath: `M 0,${y} L 497,${y}`,
-                fillPath: `M 0,${y} L 497,${y} L 497,110 L 0,110 Z`,
-                tipX: 497,
-                tipY: y
-            };
-        }
-
-        let strokePath = `M ${points[0].x.toFixed(1)},${points[0].y.toFixed(1)}`;
-
-        if (points.length === 2) {
-            const p0 = points[0];
-            const p1 = points[1];
-            const midX = (p0.x + p1.x) / 2;
-            strokePath += ` C ${midX.toFixed(1)},${p0.y.toFixed(1)} ${midX.toFixed(1)},${p1.y.toFixed(1)} ${p1.x.toFixed(1)},${p1.y.toFixed(1)}`;
-        } else {
-            for (let i = 0; i < points.length - 1; i++) {
-                const p0 = i > 0 ? points[i - 1] : points[i];
-                const p1 = points[i];
-                const p2 = points[i + 1];
-                const p3 = i < points.length - 2 ? points[i + 2] : p2;
-
-                const cp1x = p1.x + (p2.x - p0.x) / 5.5;
-                const cp1y = p1.y + (p2.y - p0.y) / 5.5;
-                const cp2x = p2.x - (p3.x - p1.x) / 5.5;
-                const cp2y = p2.y - (p3.y - p1.y) / 5.5;
-
-                strokePath += ` C ${cp1x.toFixed(1)},${cp1y.toFixed(1)} ${cp2x.toFixed(1)},${cp2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
-            }
-        }
-
-        const lastPoint = points[points.length - 1];
-        const firstPoint = points[0];
-        const fillPath = `${strokePath} L ${lastPoint.x.toFixed(1)},110 L ${firstPoint.x.toFixed(1)},110 Z`;
-
-        return {
-            strokePath,
-            fillPath,
-            tipX: Number(lastPoint.x.toFixed(1)),
-            tipY: Number(lastPoint.y.toFixed(1))
-        };
-    }
-
-    heroSparkline = computed(() => {
-        const assets = this.filteredAssets();
-        const isUS = this.isViewingUS();
-        const currentVal = isUS ? this.usTotalValueUSD() : this.totalValue();
-        const investedCost = isUS ? this.usTotalInvestedUSD() : this.totalInvested();
-        const dayGain = isUS ? this.usTotalDaysGainUSD() : this.totalDaysGain();
-        const isPositive = this.isHeroGainPositive();
-
-        if (!assets || assets.length === 0 || currentVal <= 0) {
-            return {
-                strokePath: 'M 0,55 L 497,55',
-                fillPath: 'M 0,55 L 497,55 L 497,110 L 0,110 Z',
-                tipX: 497,
-                tipY: 55,
-                isPositive: true
-            };
-        }
-
-        // 1. Gather historical snapshot values from SnapshotService (last 30 snapshots)
-        const snaps = this.snapshots();
-        const snapPoints: Array<{ date: string; value: number }> = [];
-
-        if (snaps && snaps.length > 0) {
-            const sortedSnaps = [...snaps]
-                .filter(s => s.date && !isNaN(new Date(s.date).getTime()))
-                .sort((a, b) => a.date.localeCompare(b.date));
-
-            const recentSnaps = sortedSnaps.slice(-30);
-
-            for (const s of recentSnaps) {
-                let val: number | undefined;
-
-                if (isUS) {
-                    const usINR = s.breakdown?.[AssetType.USStock];
-                    if (usINR !== undefined && usINR > 0) {
-                        const rate = this.googleFinance.usdToInrRate() || 85;
-                        val = usINR / rate;
-                    }
-                } else if (this.selectedCategory() === 'Indian Stocks') {
-                    val = s.breakdown?.[AssetType.Stock];
-                } else if (this.selectedCategory() === 'Mutual Funds') {
-                    val = s.breakdown?.[AssetType.MutualFund];
-                } else if (this.selectedCategory() === 'Bonds') {
-                    val = s.breakdown?.[AssetType.Bond];
-                } else if (this.selectedCategory() === 'Savings Account') {
-                    val = s.breakdown?.[AssetType.SavingsAccount];
-                } else {
-                    val = s.totalAssets || s.netWorth;
-                }
-
-                if (val !== undefined && val > 0 && !isNaN(val)) {
-                    snapPoints.push({ date: s.date, value: val });
-                }
-            }
-        }
-
-        const yesterdayVal = Math.max(0, currentVal - dayGain);
-        let values: number[] = [];
-
-        // If we have at least 4 recent daily snapshots, use those authentic daily points!
-        if (snapPoints.length >= 4) {
-            values = snapPoints.map(p => p.value);
-            const todayStr = new Date().toISOString().split('T')[0];
-            const lastSnapDate = snapPoints[snapPoints.length - 1].date;
-
-            // If today's live value is not yet in the snapshots, append yesterday & today
-            if (lastSnapDate < todayStr) {
-                values.push(yesterdayVal);
-                values.push(currentVal);
-            } else {
-                values[values.length - 1] = currentVal;
-            }
-        } else {
-            // Build an authentic multi-point performance trajectory
-            // from initial invested capital basis to yesterday's close and today's live valuation
-            const startVal = investedCost > 0 ? investedCost : currentVal;
-            const diff = currentVal - startVal;
-            const steps = 12; // 12 smooth evaluation points
-            const interpolated: number[] = [];
-
-            for (let i = 0; i <= steps; i++) {
-                const t = i / steps;
-                if (i === 0) {
-                    interpolated.push(startVal);
-                } else if (i === steps - 1) {
-                    interpolated.push(yesterdayVal);
-                } else if (i === steps) {
-                    interpolated.push(currentVal);
-                } else {
-                    // Smooth S-curve (cubic Hermite easing) from startVal to currentVal
-                    const ease = t * t * (3 - 2 * t);
-                    // Add subtle natural market variance based on portfolio return rate
-                    const subtleDrift = Math.sin(t * Math.PI * 1.5) * (diff * 0.04);
-                    interpolated.push(startVal + diff * ease + subtleDrift);
-                }
-            }
-            values = interpolated;
-        }
-
-        // 2. Map values to SVG coordinates (500 x 110)
-        const minVal = Math.min(...values);
-        const maxVal = Math.max(...values);
-        const diff = maxVal - minVal;
-        const range = diff <= 0 ? Math.max(1, Math.abs(maxVal) * 0.1) : diff;
-
-        const paddedMin = minVal - range * 0.1;
-        const paddedMax = maxVal + range * 0.1;
-        const paddedRange = paddedMax - paddedMin;
-
-        const svgPoints = values.map((v, i) => {
-            const x = (i / (values.length - 1)) * 492 + 4;
-            const norm = (v - paddedMin) / paddedRange;
-            const y = 94 - (norm * 78);
-            return { x, y: Math.max(14, Math.min(96, y)) };
-        });
-
-        const paths = this.generateSparklineSvgPath(svgPoints);
-
-        return {
-            ...paths,
-            isPositive
-        };
-    });
-
     isPriceRefreshableStock(a: Asset): boolean {
         if (!a || !a.id) return false;
         if (a.type === AssetType.MutualFund) return false;
@@ -1397,200 +1016,6 @@ export class AssetsComponent implements OnInit {
                this.isUSAsset(a) ||
                !!a.symbol;
     }
-
-    refreshTooltip = computed(() => {
-        if (this.isViewingUS()) return 'Refresh US Stock prices';
-        const cat = this.selectedCategory();
-        if (cat === 'Mutual Funds') return 'Refresh Mutual Fund NAVs (Updates 1× daily)';
-        if (cat === 'Indian Stocks') return 'Refresh Indian Stock prices';
-        return 'Refresh visible prices on screen';
-    });
-
-    refreshAllPrices(forceMF = false) {
-        // Strictly refresh ONLY the assets currently displayed on screen (filteredAssets)
-        const visible = this.filteredAssets();
-        const stocks = visible.filter(a => this.isPriceRefreshableStock(a));
-        const mfs = visible.filter(a => a.type === AssetType.MutualFund);
-
-        if (stocks.length === 0 && mfs.length === 0) {
-            const currentCat = this.selectedCategory();
-            this.snackbar.show(`No live market-priced assets to refresh in current view (${currentCat}).`, 'info');
-            return;
-        }
-
-        // Only call the fetch API for the asset types actually shown on screen!
-        if (stocks.length > 0) this.refreshStocks(stocks);
-        if (mfs.length > 0) this.refreshMutualFunds(forceMF, mfs);
-        if (this.isViewingUS() || visible.some(a => this.isUSAsset(a))) {
-            this.googleFinance.fetchUsdInrRate(true).catch(() => {});
-        }
-    }
-
-    assetGroups = computed(() => {
-        const assets = this.filteredAssets();
-                const totalPortfolioValue = this.totalValue();
-        const usdRate = this.USD_TO_INR;
-
-        // Separate US Stocks from Indian/other assets
-        const usStocks = assets.filter(a => this.isUSAsset(a));
-        const indAssets = assets.filter(a => !this.isUSAsset(a));
-
-        const groupMap = new Map<AssetType, Asset[]>();
-
-        // Collect non-US assets into type groups
-        for (const asset of indAssets) {
-            const type = asset.type || AssetType.Other;
-            if (!groupMap.has(type)) {
-                groupMap.set(type, []);
-            }
-            groupMap.get(type)!.push(asset);
-        }
-
-        // Define display order
-        const typeOrder: AssetType[] = [
-            AssetType.MutualFund,
-            AssetType.Stock,
-            AssetType.FixedDeposit,
-            AssetType.SavingsAccount,
-            AssetType.Bond,
-            AssetType.ETF,
-            AssetType.Gold,
-            AssetType.Crypto,
-            AssetType.RealEstate,
-            AssetType.Cash,
-            AssetType.Other,
-        ];
-
-        const groups: AssetGroup[] = [];
-
-        // 1. If US Stocks exist, create dedicated US Stocks group
-        if (usStocks.length > 0) {
-            const tValue = usStocks.reduce((s, a) => s + a.quantity * (a.currentPrice > 0 ? a.currentPrice : (this.isNonMarketAsset(a) ? a.buyPrice : 0)), 0);
-            const tInvested = usStocks.reduce((s, a) => s + (a.buyPrice * a.quantity), 0);
-            const tGain = tValue - tInvested;
-            const gPct = tInvested > 0 ? (tGain / tInvested) * 100 : 0;
-            const tDaysGain = usStocks.reduce((s, a) => {
-                const cp = a.currentPrice > 0 ? a.currentPrice : 0;
-                const pct = (a.dailyChange || 0) / 100;
-                return s + (cp * pct * a.quantity);
-            }, 0);
-            const daysGainPct = tValue > 0 ? (tDaysGain / tValue) * 100 : 0;
-            const hasDayChange = usStocks.some(a => a.dailyChange !== undefined && a.dailyChange !== null);
-            const tValueINR = tValue * usdRate;
-            const tInvestedINR = tInvested * usdRate;
-            const tDaysGainINR = tDaysGain * usdRate;
-            const allocation = totalPortfolioValue > 0 ? (tValueINR / totalPortfolioValue) * 100 : 0;
-
-            const latestUpdate = usStocks
-                .filter(a => !!a.lastUpdated)
-                .map(a => a.lastUpdated!)
-                .sort().reverse()[0];
-
-            groups.push({
-                type: 'USStock',
-                label: 'US Stocks',
-                assets: this.sortAssetList(usStocks),
-                totalValue: tValue,
-                totalInvested: tInvested,
-                totalGain: tGain,
-                gainPct: gPct,
-                totalDaysGain: tDaysGain,
-                daysGainPct,
-                hasDayChange,
-                allocation,
-                color: this.getColor(AssetType.USStock),
-                expanded: this.isGroupExpanded('USStock'),
-                currency: 'USD',
-                totalValueINR: tValueINR,
-                totalInvestedINR: tInvestedINR,
-                totalDaysGainINR: tDaysGainINR,
-                lastUpdated: latestUpdate
-            });
-        }
-
-        // 2. Add Indian & other asset groups
-        for (const type of typeOrder) {
-            const typeAssets = groupMap.get(type);
-            if (typeAssets && typeAssets.length > 0) {
-                const tValue = typeAssets.reduce((s, a) => s + a.quantity * (a.currentPrice > 0 ? a.currentPrice : (this.isNonMarketAsset(a) ? a.buyPrice : 0)), 0);
-                const tInvested = typeAssets.reduce((s, a) => s + (a.buyPrice * a.quantity), 0);
-                const tGain = tValue - tInvested;
-                const gPct = tInvested > 0 ? (tGain / tInvested) * 100 : 0;
-                const tDaysGain = typeAssets.reduce((s, a) => {
-                    const cp = a.currentPrice > 0 ? a.currentPrice : 0;
-                    const pct = (a.dailyChange || 0) / 100;
-                    return s + (cp * pct * a.quantity);
-                }, 0);
-                const daysGainPct = tValue > 0 ? (tDaysGain / tValue) * 100 : 0;
-                const hasDayChange = typeAssets.some(a => a.dailyChange !== undefined && a.dailyChange !== null);
-                const allocation = totalPortfolioValue > 0 ? (tValue / totalPortfolioValue) * 100 : 0;
-
-                // Find latest update time in group
-                const latestUpdate = typeAssets
-                    .filter(a => !!a.lastUpdated)
-                    .map(a => a.lastUpdated!)
-                    .sort().reverse()[0];
-
-                const label = type === AssetType.Stock && usStocks.length > 0
-                    ? 'Indian Stocks'
-                    : this.getTypeLabel(type);
-
-                groups.push({
-                    type,
-                    label,
-                    assets: this.sortAssetList(typeAssets),
-                    totalValue: tValue,
-                    totalInvested: tInvested,
-                    totalGain: tGain,
-                    gainPct: gPct,
-                    totalDaysGain: tDaysGain,
-                    daysGainPct,
-                    hasDayChange,
-                    allocation,
-                    color: ASSET_COLORS[type],
-                    expanded: this.isGroupExpanded(type),
-                    currency: 'INR',
-                    totalValueINR: tValue,
-                    totalInvestedINR: tInvested,
-                    totalDaysGainINR: tDaysGain,
-                    lastUpdated: latestUpdate
-                });
-            }
-        }
-
-        // Sort groups according to active sort criteria
-        const field = this.sortField();
-        const dir = this.sortDirection() === 'asc' ? 1 : -1;
-        groups.sort((a, b) => {
-            let diff = 0;
-            switch (field) {
-                case 'name':
-                    diff = a.label.localeCompare(b.label);
-                    break;
-                case 'quantity':
-                    diff = a.assets.length - b.assets.length;
-                    break;
-                case 'invested':
-                    diff = (a.totalInvestedINR || a.totalInvested) - (b.totalInvestedINR || b.totalInvested);
-                    break;
-                case 'value':
-                    diff = (a.totalValueINR || a.totalValue) - (b.totalValueINR || b.totalValue);
-                    break;
-                case 'gain':
-                    diff = a.totalGain - b.totalGain;
-                    break;
-                case 'gainPct':
-                    diff = a.gainPct - b.gainPct;
-                    break;
-                case 'dayGain':
-                    diff = (a.totalDaysGainINR ?? a.totalDaysGain) - (b.totalDaysGainINR ?? b.totalDaysGain);
-                    break;
-            }
-            return diff * dir;
-        });
-
-        return groups;
-    });
 
     selectedCount = computed(() => this.selectedIds().size);
 
@@ -1612,37 +1037,17 @@ export class AssetsComponent implements OnInit {
         return labels[type as string] || type;
     }
 
-    getIconForType(type: string): string {
-        if (type === 'USStock' || type === AssetType.USStock) return 'language';
-        if (type === 'FixedDeposit' || type === AssetType.FixedDeposit) return 'savings';
-        const icons: Record<string, string> = {
-            [AssetType.MutualFund]: 'pie_chart',
-            [AssetType.Stock]: 'trending_up',
-            [AssetType.USStock]: 'language',
-            [AssetType.FixedDeposit]: 'savings',
-            [AssetType.Bond]: 'receipt_long',
-            [AssetType.ETF]: 'stacked_line_chart',
-            [AssetType.Gold]: 'workspace_premium',
-            [AssetType.Crypto]: 'currency_bitcoin',
-            [AssetType.RealEstate]: 'home_work',
-            [AssetType.Cash]: 'payments',
-            [AssetType.SavingsAccount]: 'account_balance',
-            [AssetType.Other]: 'category',
-        };
-        return icons[type] || 'category';
-    }
-
     isNonMarketAsset(a: Asset): boolean {
         return isNonMarketAssetType(a);
     }
 
     getGain(a: Asset) {
-        if (!a.currentPrice || a.currentPrice <= 0) return 0;
+        if (a.type === AssetType.Cash || a.type === AssetType.SavingsAccount || !a.currentPrice || a.currentPrice <= 0) return 0;
         return (a.currentPrice - a.buyPrice) * a.quantity;
     }
 
     getGainPct(a: Asset) {
-        if (!a.currentPrice || a.currentPrice <= 0 || !a.buyPrice || a.buyPrice === 0) return 0;
+        if (a.type === AssetType.Cash || a.type === AssetType.SavingsAccount || !a.currentPrice || a.currentPrice <= 0 || !a.buyPrice || a.buyPrice === 0) return 0;
         return ((a.currentPrice - a.buyPrice) / a.buyPrice) * 100;
     }
 
@@ -1656,70 +1061,6 @@ export class AssetsComponent implements OnInit {
 
     getAssetDayGain(a: Asset): number {
         return getAssetNativeDayGain(a);
-    }
-
-    getAssetSparkline(asset: Asset): { path: string; isPositive: boolean; stroke: string } {
-        const isPos = (asset.dailyChange || 0) >= 0;
-        const stroke = isPos ? '#10b981' : '#ef4444';
-        if (this.isNonMarketAsset(asset) || !asset.currentPrice) {
-            return { path: 'M 2 13 L 58 13', isPositive: true, stroke: 'rgba(255, 255, 255, 0.25)' };
-        }
-
-        // Hash asset symbol/name for deterministic wave pattern
-        const str = asset.symbol || asset.name || '';
-        let hash = 0;
-        for (let i = 0; i < str.length; i++) hash = (hash << 5) - hash + str.charCodeAt(i);
-        const seed = Math.abs(hash) % 100;
-
-        const yStart = isPos ? 17 + (seed % 4) : 8 + (seed % 4);
-        const yEnd = isPos ? 5 + (seed % 3) : 21 - (seed % 3);
-        const m1 = isPos ? 13 - (seed % 5) : 7 + (seed % 5);
-        const m2 = isPos ? 18 - (seed % 4) : 15 + (seed % 4);
-        const m3 = isPos ? 8 + (seed % 3) : 12 - (seed % 3);
-        const m4 = isPos ? 11 - (seed % 4) : 19 - (seed % 4);
-
-        const path = `M 2 ${yStart} Q 11 ${m1}, 20 ${m2} T 38 ${m3} T 48 ${m4} T 58 ${yEnd}`;
-        return { path, isPositive: isPos, stroke };
-    }
-
-    getColor(type: AssetType | string) {
-        if (type === 'USStock' || type === AssetType.USStock) return 'var(--asset-us-stock)';
-        if (type === 'FixedDeposit' || type === AssetType.FixedDeposit) return 'var(--asset-fd)';
-        if (type === AssetType.Bond) return 'var(--asset-bond)';
-        return ASSET_COLORS[type as AssetType] || '#64748b';
-    }
-
-    // ─── Group collapse/expand ───────────────────
-    isGroupExpanded(type: string | AssetType): boolean {
-        return this.expandedGroups().has(String(type));
-    }
-
-    areAllGroupsExpanded(): boolean {
-        return this.expandedGroups().size > 0;
-    }
-
-    toggleGroup(type: string | AssetType) {
-        const key = String(type);
-        this.expandedGroups.update(set => {
-            const next = new Set(set);
-            if (next.has(key)) {
-                next.delete(key);
-            } else {
-                next.add(key);
-            }
-            return next;
-        });
-    }
-
-    toggleAllGroups() {
-        if (this.areAllGroupsExpanded()) {
-            this.expandedGroups.set(new Set());
-        } else {
-            this.expandedGroups.set(new Set([
-                'Overview', 'Stock', 'MutualFund', 'USStock', 'FixedDeposit',
-                'Bond', 'SavingsAccount', 'ETF', 'Gold', 'Crypto', 'RealEstate', 'Cash', 'Other'
-            ]));
-        }
     }
 
     // ─── Multi-select ────────────────────────────
@@ -1778,16 +1119,6 @@ export class AssetsComponent implements OnInit {
 
     deselectAll() {
         this.selectedIds.set(new Set());
-    }
-
-    selectGroupAll(group: AssetGroup) {
-        this.selectedIds.update(set => {
-            const next = new Set(set);
-            for (const a of group.assets) {
-                if (a.id) next.add(a.id);
-            }
-            return next;
-        });
     }
 
     deleteSelected() {
@@ -1856,7 +1187,6 @@ export class AssetsComponent implements OnInit {
             this.snackbar.show('Failed to delete holdings. Please try again.', 'error');
         } finally {
             this.deleting.set(false);
-            this.closeDeleteModal(true);
             this.cdr.markForCheck();
         }
     }
@@ -1885,7 +1215,7 @@ export class AssetsComponent implements OnInit {
                 selectedType = AssetType.Stock;
             }
         }
-        const defaultCurrency = currency || ((selectedType === AssetType.USStock || selectedType === AssetType.Crypto || this.isViewingUS()) ? 'USD' : 'INR');
+        const defaultCurrency = currency || ((selectedType === AssetType.USStock || selectedType === AssetType.Crypto || (this.mainAssetTab() === 'stocks' && this.stockCategoryFilter() === 'US_STOCKS')) ? 'USD' : 'INR');
         const defaultQty = (selectedType === AssetType.FixedDeposit || selectedType === AssetType.RealEstate || selectedType === AssetType.Cash || selectedType === AssetType.SavingsAccount) ? 1 : (selectedType === AssetType.Bond ? 1 : 0);
         const defaultSubType = selectedType === AssetType.Bond ? 'Corporate Bond' : (selectedType === AssetType.FixedDeposit ? 'Bank FD' : undefined);
         const defaultBuyPrice = selectedType === AssetType.Bond ? 1000 : 0;
@@ -1912,7 +1242,7 @@ export class AssetsComponent implements OnInit {
     }
 
     exportPortfolio() {
-        const asts = this.assets();
+        const asts = this.activeAssets();
         if (asts.length === 0) {
             this.snackbar.show('No assets to export', 'info');
             return;
@@ -1933,10 +1263,12 @@ export class AssetsComponent implements OnInit {
         ];
         const csv = rows.map((r) => r.join(',')).join('\n');
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `portfolio_export_${new Date().toISOString().slice(0, 10)}.csv`;
+        a.href = url;
+        a.download = `portfolio_export_${toLocalDateKey()}.csv`;
         a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
         this.snackbar.show(`Exported ${asts.length} holdings to CSV`, 'success');
     }
 
@@ -2172,6 +1504,14 @@ export class AssetsComponent implements OnInit {
             this.snackbar.show('Asset name is required', 'error');
             return;
         }
+        if (this.showCustomApp() && !data.appSource?.trim()) {
+            this.snackbar.show('Please enter a custom broker or app name', 'error');
+            return;
+        }
+        if (data.type === AssetType.RealEstate && (!data.location || !data.location.name?.trim())) {
+            this.snackbar.show('Location is required for Real Estate assets', 'error');
+            return;
+        }
         if (data.quantity <= 0) {
             this.snackbar.show('Quantity must be greater than 0', 'error');
             return;
@@ -2194,7 +1534,7 @@ export class AssetsComponent implements OnInit {
             if (!cleanData.notes) delete cleanData.notes;
             if (!cleanData.symbol) delete cleanData.symbol;
             if (!cleanData.appSource) delete cleanData.appSource;
-            if (cleanData.interestRate === undefined || cleanData.interestRate === null || isNaN(cleanData.interestRate) || cleanData.interestRate <= 0) delete cleanData.interestRate;
+            if (cleanData.interestRate === undefined || cleanData.interestRate === null || isNaN(cleanData.interestRate) || cleanData.interestRate < 0) delete cleanData.interestRate;
             if (!cleanData.maturityDate) delete cleanData.maturityDate;
             if (!cleanData.subType) delete cleanData.subType;
             if (!cleanData.payoutFrequency) delete cleanData.payoutFrequency;
@@ -2229,7 +1569,7 @@ export class AssetsComponent implements OnInit {
         this.refreshingMFs.set(true);
         try {
             // Only refresh the specified or currently visible Mutual Funds on screen
-            const sourceAssets = targetAssets || this.filteredAssets();
+            const sourceAssets = targetAssets || this.growwMfAssets();
             const mfAssets = sourceAssets.filter(a => a.type === AssetType.MutualFund && !!a.id);
 
             if (mfAssets.length === 0) {
@@ -2274,7 +1614,7 @@ export class AssetsComponent implements OnInit {
         this.refreshingStocks.set(true);
         try {
             // Only refresh the assets passed in (or currently visible screen stocks)
-            const targetAssets = groupAssets || this.filteredAssets();
+            const targetAssets = groupAssets || this.growwStocksAssets();
             const stockAssets = targetAssets.filter(a => !!a.id && this.isPriceRefreshableStock(a));
 
             if (stockAssets.length === 0) {

@@ -1,4 +1,20 @@
-import type { Asset } from '../../models/finance.models';
+import type { Asset, Transaction } from '../../models/finance.models';
+
+export const DEFAULT_USD_TO_INR_FALLBACK = 85.0;
+
+function parseSafeTxDate(raw: unknown): Date | null {
+  if (raw === null || raw === undefined || raw === '') return null;
+  if (raw instanceof Date) return isNaN(raw.getTime()) ? null : raw;
+  if (typeof raw === 'object' && raw !== null && 'seconds' in raw) {
+    const secs = (raw as { seconds?: unknown }).seconds;
+    if (typeof secs === 'number' && Number.isFinite(secs)) {
+      const d = new Date(secs * 1000);
+      return isNaN(d.getTime()) ? null : d;
+    }
+  }
+  const d = new Date(raw as string | number);
+  return isNaN(d.getTime()) ? null : d;
+}
 
 const NON_MARKET_TYPES = new Set<string>([
   'Cash',
@@ -129,4 +145,67 @@ export function computePortfolioSummary(
     dayGain,
     dayGainPct,
   };
+}
+
+/** Whether an asset counts toward emergency liquid reserves across Dashboard, Essentials, Analytics & MCP. */
+export function isLiquidEmergencyAsset(
+  asset: Pick<Asset, 'type' | 'name' | 'isLiquid'>,
+): boolean {
+  if (
+    asset.type === 'Cash' ||
+    asset.type === 'SavingsAccount' ||
+    asset.type === 'FixedDeposit' ||
+    asset.isLiquid === true
+  ) {
+    return true;
+  }
+  if (asset.type === 'MutualFund') {
+    return /liquid|overnight|arbitrage|money market|savings fund|cash/i.test(asset.name || '');
+  }
+  return false;
+}
+
+/** Total INR value of emergency liquid assets with FX applied. */
+export function computeLiquidAssetsInr(
+  assets: readonly Asset[],
+  getFxRate: (asset: Asset) => number = () => 1,
+): number {
+  let total = 0;
+  for (const a of assets) {
+    if (!isLiquidEmergencyAsset(a)) continue;
+    total += getAssetInrValue(a, getFxRate(a));
+  }
+  return total;
+}
+
+/**
+ * Average monthly living burn from true living Expenses only (excludes Buy investments).
+ * Returns 0 when no valid Expense transactions exist.
+ */
+export function computeMonthlyLivingExpense(transactions: readonly Transaction[]): number {
+  let total = 0;
+  const distinctMonths = new Set<string>();
+
+  for (const tx of transactions) {
+    if (tx.type !== 'Expense') continue;
+    const amt = Number(tx.amount) || 0;
+    if (amt <= 0) continue;
+    const d = parseSafeTxDate(tx.date);
+    if (!d) continue;
+    total += amt;
+    distinctMonths.add(`${d.getFullYear()}-${d.getMonth() + 1}`);
+  }
+
+  if (distinctMonths.size === 0 || total <= 0) return 0;
+  return Math.round(total / distinctMonths.size);
+}
+
+/** Unified Emergency Buffer runway in months (0 when expense is 0/unconfigured). */
+export function computeEmergencyRunwayMonths(
+  liquidAssetsInr: number,
+  monthlyExpenseInr: number,
+): number {
+  if (!Number.isFinite(liquidAssetsInr) || !Number.isFinite(monthlyExpenseInr)) return 0;
+  if (liquidAssetsInr <= 0 || monthlyExpenseInr <= 0) return 0;
+  return Math.round((liquidAssetsInr / monthlyExpenseInr) * 10) / 10;
 }

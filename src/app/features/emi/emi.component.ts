@@ -89,7 +89,7 @@ export class EmiComponent {
     const topLoan = items[0].loan;
     const extra = this.extraMonthlyPayment();
     if (extra <= 0) return null;
-    return this.emiService.simulatePrepayment(topLoan, extra * 12, 'reduce_tenure');
+    return this.emiService.simulateExtraMonthlyPayment(topLoan, extra);
   });
 
   // ── Debt Category Breakdown Visual ──

@@ -5,7 +5,13 @@ import { TransactionService } from '../../services/transaction.service';
 import { SnapshotService } from '../../services/snapshot.service';
 import { PriceService } from '../../services/price.service';
 import { GoogleFinanceService } from '../../services/google-finance.service';
-import { PortfolioAnalyticsService } from '../../services/portfolio-analytics.service';
+import { EssentialsService } from '../../services/essentials.service';
+import {
+    computeEmergencyRunwayMonths,
+    computeLiquidAssetsInr,
+    computeMonthlyLivingExpense,
+    getAssetInrValue,
+} from '../../shared/utils/portfolio-summary.util';
 import { TransactionType, AssetType, getAssetAppSource, ASSET_TYPE_LABELS, CustomChartConfig } from '../../models/finance.models';
 import { NetworthChartComponent } from '../../shared/networth-chart/networth-chart.component';
 import { toSignal } from '@angular/core/rxjs-interop';
@@ -44,7 +50,7 @@ export class AnalyticsComponent {
     private analyticsBuilder = inject(AnalyticsBuilderService);
     private priceService = inject(PriceService);
     private googleFinance = inject(GoogleFinanceService);
-    public portfolioAnalytics = inject(PortfolioAnalyticsService);
+    private essentialsService = inject(EssentialsService);
 
     assets = toSignal(this.assetService.getAssets(), { initialValue: [] });
     transactions = toSignal(this.txService.getTransactions(), { initialValue: [] });
@@ -133,10 +139,8 @@ export class AnalyticsComponent {
         return this.analyticsBuilder.savedConfigs()
             .filter(c => c.displayType === 'widget')
             .map(config => {
-                return {
-                    config,
-                    dataSignal: this.analyticsBuilder.buildChartData(config)
-                };
+                const data = this.analyticsBuilder.computeChartData(config);
+                return { config, dataSignal: () => data };
             });
     });
 
@@ -145,10 +149,8 @@ export class AnalyticsComponent {
         return this.analyticsBuilder.savedConfigs()
             .filter(c => c.displayType !== 'widget')
             .map(config => {
-                return {
-                    config,
-                    dataSignal: this.analyticsBuilder.buildChartData(config)
-                };
+                const data = this.analyticsBuilder.computeChartData(config);
+                return { config, dataSignal: () => data };
             });
     });
 
@@ -179,46 +181,28 @@ export class AnalyticsComponent {
     });
 
     // Total Portfolio Value
-    portfolioValue = computed(() => {
-        return this.assets().reduce((total, asset) => {
-            const cp = asset.currentPrice > 0 ? asset.currentPrice : (
-                asset.type === AssetType.Cash || asset.type === AssetType.SavingsAccount || asset.type === AssetType.RealEstate || 
-                asset.type === AssetType.Bond || asset.type === AssetType.FixedDeposit ? asset.buyPrice : 0
-            );
-            const fx = this.priceService.isUSAsset(asset) ? this.googleFinance.usdToInrRate() : 1;
-            return total + (asset.quantity * cp * fx);
-        }, 0);
-    });
+    portfolioValue = computed(() =>
+        this.assets().reduce(
+            (total, asset) =>
+                total + getAssetInrValue(asset, this.priceService.isUSAsset(asset) ? this.googleFinance.usdToInrRate() : 1),
+            0
+        )
+    );
 
-    // Average Monthly Burn Rate
+    // Unified Living Expense Monthly Burn Rate (excluding Buy investments)
     monthlyBurnRate = computed(() => {
-        const txs = this.filteredTransactions().filter(t => t.type === TransactionType.Expense || t.type === TransactionType.Buy);
-        if (!txs.length) return 0;
-
-        const months = new Set<string>();
-        let total = 0;
-        txs.forEach(t => {
-            const d = this.formatDate(t.date);
-            if (!isNaN(d.getTime())) {
-                months.add(`${d.getFullYear()}-${d.getMonth()}`);
-            }
-            total += t.amount || 0;
-        });
-
-        const monthCount = Math.max(1, months.size);
-        return total / monthCount;
+        const override = this.essentialsService.profile()?.monthlyExpenseOverride;
+        if (override && override > 0) return override;
+        return computeMonthlyLivingExpense(this.filteredTransactions());
     });
 
-    // Liquid Emergency Runway (Months covered by cash + liquid FDs)
+    // Unified Emergency Runway (Cash + Savings + FDs + Liquid MFs + isLiquid in INR / Monthly Living Expense)
     liquidRunwayMonths = computed(() => {
-        const burn = this.monthlyBurnRate();
-        if (burn <= 0) return 0;
-
-        const liquidAssets = this.assets()
-            .filter(a => a.type === AssetType.Cash || a.type === AssetType.SavingsAccount || (a.type === AssetType.FixedDeposit && a.isLiquid))
-            .reduce((sum, a) => sum + (a.quantity * (a.currentPrice > 0 ? a.currentPrice : a.buyPrice)), 0);
-
-        return Math.round((liquidAssets / burn) * 10) / 10;
+        const liquid = computeLiquidAssetsInr(
+            this.assets(),
+            (a) => (this.priceService.isUSAsset(a) ? this.googleFinance.usdToInrRate() : 1)
+        );
+        return computeEmergencyRunwayMonths(liquid, this.monthlyBurnRate());
     });
 
     private formatNum(val: number, digits = '1.0-0'): string {
@@ -268,34 +252,30 @@ export class AnalyticsComponent {
     // Cashflow Trajectory Chart Data (Monthly Income vs Expense vs Net Savings)
     cashflowChartData = computed(() => {
         const txs = this.filteredTransactions();
-        const monthlyData: Record<string, { income: number; expense: number }> = {};
+        const monthlyData = new Map<string, { label: string; income: number; expense: number }>();
 
         txs.forEach(t => {
             const d = this.formatDate(t.date);
             if (isNaN(d.getTime())) return;
-            const key = d.toLocaleString('default', { month: 'short', year: '2-digit' });
-            if (!monthlyData[key]) {
-                monthlyData[key] = { income: 0, expense: 0 };
-            }
+            const sortKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+            const label = d.toLocaleString('en-IN', { month: 'short', year: '2-digit' });
+            const entry = monthlyData.get(sortKey) || { label, income: 0, expense: 0 };
 
             if (t.type === TransactionType.Income || t.type === TransactionType.Sell) {
-                monthlyData[key].income += t.amount || 0;
+                entry.income += Number(t.amount) || 0;
             } else if (t.type === TransactionType.Expense || t.type === TransactionType.Buy) {
-                monthlyData[key].expense += t.amount || 0;
+                entry.expense += Number(t.amount) || 0;
             }
+            monthlyData.set(sortKey, entry);
         });
 
-        // Sort chronologically
-        const sortedEntries = Object.entries(monthlyData).sort((a, b) => {
-            const dA = new Date('01 ' + a[0]);
-            const dB = new Date('01 ' + b[0]);
-            return dA.getTime() - dB.getTime();
-        });
+        // Sort chronologically by YYYY-MM regardless of browser locale
+        const sortedEntries = Array.from(monthlyData.entries()).sort(([a], [b]) => a.localeCompare(b));
 
-        const labels = sortedEntries.map(e => e[0]);
-        const incomeData = sortedEntries.map(e => e[1].income);
-        const expenseData = sortedEntries.map(e => e[1].expense);
-        const savingsData = sortedEntries.map(e => e[1].income - e[1].expense);
+        const labels = sortedEntries.map(([, e]) => e.label);
+        const incomeData = sortedEntries.map(([, e]) => e.income);
+        const expenseData = sortedEntries.map(([, e]) => e.expense);
+        const savingsData = sortedEntries.map(([, e]) => e.income - e.expense);
 
         const datasets: DynamicChartDataset[] = [
             {

@@ -7,6 +7,7 @@ export type AppSectionId =
   | 'analytics'
   | 'essentials'
   | 'emi'
+  | 'market'
   | 'settings';
 
 export interface AppSectionConfig {
@@ -17,6 +18,7 @@ export interface AppSectionConfig {
   icon: string;
   route: string;
   locked?: boolean;
+  defaultHidden?: boolean;
 }
 
 export const APP_SECTIONS: readonly AppSectionConfig[] = [
@@ -86,6 +88,15 @@ export const APP_SECTIONS: readonly AppSectionConfig[] = [
     route: '/app/emi',
   },
   {
+    id: 'market',
+    label: 'Market Watch',
+    mobileLabel: 'Market',
+    description: 'Live NSE indices, gainers, losers & market status (optional)',
+    icon: 'show_chart',
+    route: '/app/market',
+    defaultHidden: true,
+  },
+  {
     id: 'settings',
     label: 'Settings',
     mobileLabel: 'Settings',
@@ -108,6 +119,7 @@ export function createDefaultVisibilityMap(): SectionVisibilityMap {
     analytics: true,
     essentials: true,
     emi: true,
+    market: false,
     settings: true,
   };
 }

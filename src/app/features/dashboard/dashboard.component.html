@@ -173,7 +173,9 @@
     <div class="card recent-tx">
       <div class="card-header">
         <h3>Recent Transactions</h3>
-        <a routerLink="/app/transactions" class="btn btn-ghost btn-sm">View All →</a>
+        @if (sectionVisibility.isVisible('transactions')) {
+          <a routerLink="/app/transactions" class="btn btn-ghost btn-sm">View All →</a>
+        }
       </div>
 
       @if (recentTransactions().length > 0) {
@@ -206,7 +208,9 @@
     <div class="card allocation-detail">
       <div class="card-header">
         <h3>Asset Breakdown</h3>
-        <a routerLink="/app/assets" class="btn btn-ghost btn-sm">Manage →</a>
+        @if (sectionVisibility.isVisible('assets')) {
+          <a routerLink="/app/assets" class="btn btn-ghost btn-sm">Manage →</a>
+        }
       </div>
 
       @if (allocations().length > 0) {

@@ -438,14 +438,21 @@
         </button>
       </div>
       <div class="modal-body">
-        <div class="form-group">
-          <label>Type</label>
-          <select class="form-control" appCustomSelect [value]="form().type"
-            (change)="updateForm('type', $any($event.target).value)">
-            @for (t of ['Income','Expense','Buy','Sell']; track t) {
-              <option [value]="t">{{ t }}</option>
-            }
-          </select>
+        <div class="form-row">
+          <div class="form-group">
+            <label>Type</label>
+            <select class="form-control" appCustomSelect [value]="form().type"
+              (change)="updateForm('type', $any($event.target).value)">
+              @for (t of ['Income','Expense','Buy','Sell']; track t) {
+                <option [value]="t">{{ t }}</option>
+              }
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Date *</label>
+            <input class="form-control" type="date" [value]="toDateInputValue(form().date)"
+              (change)="updateFormDate($any($event.target).value)" />
+          </div>
         </div>
         <div class="form-group">
           <label>Label *</label>
@@ -462,7 +469,7 @@
             <label>Category</label>
             <select class="form-control" appCustomSelect [value]="form().category"
               (change)="updateForm('category', $any($event.target).value)">
-              @for (c of categories; track c) { <option [value]="c">{{ c }}</option> }
+              @for (c of modalCategories(); track c) { <option [value]="c">{{ c }}</option> }
             </select>
           </div>
           <div class="form-group">
@@ -470,7 +477,7 @@
             <select class="form-control" appCustomSelect [value]="form().bank || ''"
               (change)="updateForm('bank', $any($event.target).value)">
               <option value="">None</option>
-              @for (b of banks; track b) { <option [value]="b">{{ b }}</option> }
+              @for (b of modalBanks(); track b) { <option [value]="b">{{ b }}</option> }
             </select>
           </div>
         </div>

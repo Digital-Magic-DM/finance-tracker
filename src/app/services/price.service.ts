@@ -1,9 +1,11 @@
 import { Injectable, inject } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Asset, AssetType } from '../models/finance.models';
 import { AssetService } from './asset.service';
 import { GoogleFinanceService } from './google-finance.service';
 import { TickerRegistryService } from './ticker-registry.service';
+import { AuthService } from './auth.service';
+import { McpAuthService } from './mcp-auth.service';
 import { firstValueFrom } from 'rxjs';
 
 export interface PriceQuoteResult {
@@ -24,6 +26,8 @@ export class PriceService {
     private assetService = inject(AssetService);
     public googleFinance = inject(GoogleFinanceService);
     private tickerRegistry = inject(TickerRegistryService);
+    private authService = inject(AuthService);
+    private mcpAuth = inject(McpAuthService);
 
     // Working CORS proxies
     private PROXIES = [
@@ -439,7 +443,35 @@ export class PriceService {
             return null;
         }
 
-        // 3. Fallback: Yahoo v8/chart via proxy
+        // 3. Authenticated Render Backend Quote Proxy (Primary before public CORS proxy)
+        try {
+            const idToken = await this.authService.getIdToken();
+            if (idToken) {
+                const headers = new HttpHeaders({
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${idToken}`,
+                });
+                const res: any = await firstValueFrom(
+                    this.http.post(
+                        `${this.mcpAuth.serverBaseUrl}/api/market/quote`,
+                        { symbol },
+                        { headers }
+                    )
+                );
+                const backendPrice = Number(res?.price);
+                if (Number.isFinite(backendPrice) && backendPrice > 0) {
+                    const dc = Number(res?.changePercent);
+                    return {
+                        price: backendPrice,
+                        dailyChange: Number.isFinite(dc) ? Math.round(dc * 100) / 100 : undefined,
+                    };
+                }
+            }
+        } catch {
+            // Fall through to public CORS proxy fallback
+        }
+
+        // 4. Fallback: Yahoo v8/chart via proxy
         const cb = Date.now();
         const yahooHosts = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
 
@@ -451,11 +483,11 @@ export class PriceService {
                         this.http.get(`${this.PROXIES[pi]}${encodeURIComponent(primaryUrl)}`)
                     );
                     const meta = data?.chart?.result?.[0]?.meta;
-                    const price = meta?.regularMarketPrice;
-                    if (typeof price === 'number' && price > 0) {
+                    const price = Number(meta?.regularMarketPrice);
+                    if (Number.isFinite(price) && price > 0) {
                         let dailyChange: number | undefined = undefined;
-                        const prevClose = meta?.chartPreviousClose || meta?.previousClose;
-                        if (typeof prevClose === 'number' && prevClose > 0) {
+                        const prevClose = Number(meta?.chartPreviousClose ?? meta?.previousClose);
+                        if (Number.isFinite(prevClose) && prevClose > 0) {
                             dailyChange = Math.round(((price - prevClose) / prevClose) * 10000) / 100;
                         }
                         return { price, dailyChange };
@@ -638,6 +670,30 @@ export class PriceService {
         
         const isISIN = this.isISIN(query);
         const cleanQuery = isISIN ? query : String(query).replace(/ltd\.?|limited/i, '').trim();
+
+        // Try authenticated Render backend symbol search first
+        try {
+            const idToken = await this.authService.getIdToken();
+            if (idToken) {
+                const headers = new HttpHeaders({
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${idToken}`,
+                });
+                const backendRes: any = await firstValueFrom(
+                    this.http.post(
+                        `${this.mcpAuth.serverBaseUrl}/api/market/quote`,
+                        { query: cleanQuery },
+                        { headers }
+                    )
+                );
+                if (typeof backendRes?.symbol === 'string' && backendRes.symbol.trim()) {
+                    return backendRes.symbol.trim();
+                }
+            }
+        } catch {
+            // Fall through to CORS proxy search
+        }
+
         const yahooSearchUrl = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(cleanQuery)}&quotesCount=3`;
 
         for (const proxy of this.PROXIES) {

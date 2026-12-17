@@ -175,7 +175,7 @@
                 <span class="journey-heading">Financial Maturity Path</span>
                 <span class="journey-status">
                     Stage {{ leap.currentStageNumber }} of 4: 
-                    <strong>{{ leap.stages[leap.currentStageNumber - 1].title }}</strong>
+                    <strong>{{ leap.stages[leap.currentStageNumber - 1]?.title || leap.stages[0]?.title }}</strong>
                 </span>
             </div>
 

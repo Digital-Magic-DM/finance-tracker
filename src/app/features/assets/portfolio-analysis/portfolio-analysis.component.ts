@@ -8,6 +8,11 @@ import { GoogleFinanceService } from '../../../services/google-finance.service';
 import { NetworthChartComponent } from '../../../shared/networth-chart/networth-chart.component';
 import { Asset, AssetType, NetWorthPoint } from '../../../models/finance.models';
 import {
+    getAssetInrCost,
+    getAssetInrDayGain,
+    getAssetInrValue,
+} from '../../../shared/utils/portfolio-summary.util';
+import {
     PageControlBarComponent,
     HeroSummaryCardComponent,
     HeroMetricItem,
@@ -22,6 +27,7 @@ const STOCK_SEGMENT_TYPES: readonly AssetType[] = [
     AssetType.ETF,
     AssetType.Gold,
     AssetType.Crypto,
+    AssetType.RealEstate,
     AssetType.Other,
 ];
 const MF_SEGMENT_TYPES: readonly AssetType[] = [AssetType.MutualFund];
@@ -61,6 +67,7 @@ export class PortfolioAnalysisComponent implements OnInit {
         if (queryTab && ['stocks', 'mutual_funds', 'bonds', 'bank_cash', 'all'].includes(queryTab)) {
             this.activeTab.set(queryTab as PortfolioAnalysisTab);
         }
+        this.googleFinance.fetchUsdInrRate().catch(() => {});
     }
 
     setTab(tab: PortfolioAnalysisTab): void {
@@ -113,6 +120,7 @@ export class PortfolioAnalysisComponent implements OnInit {
                             a.type === AssetType.USStock ||
                             a.type === AssetType.ETF ||
                             a.type === AssetType.Crypto ||
+                            a.type === AssetType.RealEstate ||
                             a.type === AssetType.Other ||
                             (a.type === AssetType.Gold && !this.isSgbAsset(a)))
                 );
@@ -156,11 +164,10 @@ export class PortfolioAnalysisComponent implements OnInit {
     });
 
     dayGain = computed(() => {
-        return this.filteredAssets().reduce((sum, a) => {
-            const val = this.getAssetValue(a);
-            const pct = (a.dailyChange || 0) / 100;
-            return sum + (val * pct);
-        }, 0);
+        return this.filteredAssets().reduce(
+            (sum, a) => sum + getAssetInrDayGain(a, this.getFxRate(a)),
+            0
+        );
     });
 
     dayGainPct = computed(() => {
@@ -248,22 +255,21 @@ export class PortfolioAnalysisComponent implements OnInit {
         ];
     });
 
+    private getFxRate(asset: Asset): number {
+        return this.priceService.isUSAsset(asset) ? this.googleFinance.usdToInrRate() : 1;
+    }
+
     getAssetValue(asset: Asset): number {
-        const fx = this.priceService.isUSAsset(asset) ? this.googleFinance.usdToInrRate() : 1;
-        const cp = (asset.currentPrice && asset.currentPrice > 0) ? asset.currentPrice : (asset.buyPrice || 0);
-        return (asset.quantity || 0) * cp * fx;
+        return getAssetInrValue(asset, this.getFxRate(asset));
     }
 
     getAssetCost(asset: Asset): number {
-        const fx = this.priceService.isUSAsset(asset) ? this.googleFinance.usdToInrRate() : 1;
-        return Number(asset.buyPrice || 0) * Number(asset.quantity || 0) * fx;
+        return getAssetInrCost(asset, this.getFxRate(asset));
     }
 
     goBack(): void {
-        const tab = this.activeTab();
-        const backTab = tab === 'all' ? 'stocks' : tab;
         this.router.navigate(['/app/assets'], {
-            queryParams: { tab: backTab }
+            queryParams: { tab: this.activeTab() }
         });
     }
 }

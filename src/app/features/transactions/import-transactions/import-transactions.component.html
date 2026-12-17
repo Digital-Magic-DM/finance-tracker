@@ -13,11 +13,11 @@
     <!-- Step 1: Upload -->
     @if (step() === 'upload') {
       <div class="modal-body">
-        <p class="upload-subtitle">Import your bank statements or app transaction logs (CSV / Excel).</p>
+        <p class="upload-subtitle">Import your bank statements or app transaction logs (CSV, Excel, or PDF).</p>
 
         <div class="supported-formats">
           <span class="material-icons info-icon">info</span>
-          <span>Supports: <strong>.csv</strong>, <strong>.xlsx</strong>, <strong>.xls</strong></span>
+          <span>Supports: <strong>.csv</strong>, <strong>.xlsx</strong>, <strong>.xls</strong>, <strong>.pdf</strong></span>
         </div>
 
         <div
@@ -31,7 +31,7 @@
           <span class="material-icons drop-icon">account_balance_wallet</span>
           <span class="drop-title">Drag &amp; drop your statement here</span>
           <span class="drop-subtitle">or click to browse</span>
-          <input #fileInput type="file" accept=".csv,.xlsx,.xls" hidden (change)="onFileSelected($event)" />
+          <input #fileInput type="file" accept=".csv,.xlsx,.xls,.pdf" hidden (change)="onFileSelected($event)" />
         </div>
 
         @if (error()) {
@@ -171,27 +171,5 @@
       </div>
     }
 
-    <!-- Step 3: Done -->
-    @if (step() === 'done') {
-      <div class="modal-body done-body">
-        <div class="done-check">
-          <span class="material-icons">check_circle</span>
-        </div>
-        <h3>Import Complete!</h3>
-        <p class="done-summary">
-          <strong>{{ importedCount() }}</strong> transactions added successfully
-        </p>
-        <div class="done-actions">
-          <button type="button" class="btn btn-ghost" (click)="reset()">
-            <span class="material-icons sm-icon">add</span>
-            <span>Import More</span>
-          </button>
-          <button type="button" class="btn btn-primary" (click)="close()">
-            <span class="material-icons sm-icon">done</span>
-            <span>Done</span>
-          </button>
-        </div>
-      </div>
-    }
   </div>
 </div>

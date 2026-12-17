@@ -54,12 +54,72 @@ export function resolveUserId(explicitUid?: string, sessionUid?: string): string
   );
 }
 
+const DEFAULT_USD_TO_INR_FALLBACK = 85.0;
+let cachedUsdInrRate = DEFAULT_USD_TO_INR_FALLBACK;
+let usdInrFetchedAt = 0;
+
+export async function fetchUsdInrRate(): Promise<number> {
+  if (Date.now() - usdInrFetchedAt < 10 * 60 * 1000 && cachedUsdInrRate > 0) {
+    return cachedUsdInrRate;
+  }
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch('https://open.er-api.com/v6/latest/USD', {
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+    if (res.ok) {
+      const json = (await res.json()) as { rates?: { INR?: number } };
+      const rate = Number(json?.rates?.INR);
+      if (Number.isFinite(rate) && rate > 40 && rate < 200) {
+        cachedUsdInrRate = Math.round(rate * 100) / 100;
+        usdInrFetchedAt = Date.now();
+        return cachedUsdInrRate;
+      }
+    }
+  } catch {
+    // Graceful fallback when offline or rate lookup fails
+  }
+  return cachedUsdInrRate;
+}
+
+function isUsAssetMcp(data: Record<string, any>): boolean {
+  const exch = String(data.exchange || '').toUpperCase();
+  return (
+    data.currency === 'USD' ||
+    data.type === 'USStock' ||
+    exch === 'NASDAQ' ||
+    exch === 'NYSE' ||
+    exch === 'AMEX'
+  );
+}
+
+function isLiquidEmergencyAssetMcp(data: { type?: string; name?: string; isLiquid?: boolean }): boolean {
+  const t = data.type || 'Other';
+  if (t === 'Cash' || t === 'SavingsAccount' || t === 'FixedDeposit' || data.isLiquid === true) {
+    return true;
+  }
+  if (t === 'MutualFund') {
+    return /liquid|overnight|arbitrage|money market|savings fund|cash/i.test(data.name || '');
+  }
+  return false;
+}
+
 /**
  * Calculates total net worth, invested value, current value, total liabilities, liquid balance, and asset allocation breakdown.
  */
 export async function getNetWorthOverview(uid: string): Promise<NetWorthOverview> {
   const db = getFirestoreDb();
   const snap = await db.collection(`users/${uid}/assets`).get();
+
+  let hasUsAssets = false;
+  snap.forEach((doc) => {
+    if (isUsAssetMcp(doc.data())) {
+      hasUsAssets = true;
+    }
+  });
+  const usdInrRate = hasUsAssets ? await fetchUsdInrRate() : DEFAULT_USD_TO_INR_FALLBACK;
 
   let totalInvested = 0;
   let totalCurrentValue = 0;
@@ -70,22 +130,31 @@ export async function getNetWorthOverview(uid: string): Promise<NetWorthOverview
   const assets: Asset[] = [];
   snap.forEach((doc) => {
     const data = doc.data();
+    const isUs = isUsAssetMcp(data);
+    const fx = isUs ? usdInrRate : 1;
+    const buyPrice = Number(data.buyPrice) || 0;
+    const rawCurrentPrice = Number(data.currentPrice) || 0;
+    const currentPrice = rawCurrentPrice > 0 ? rawCurrentPrice : buyPrice;
+    const quantity = Number(data.quantity) || 0;
+    const type = data.type || 'Other';
+    const isLiquidBalance = type === 'Cash' || type === 'SavingsAccount';
+
     const asset: Asset = {
       id: doc.id,
       name: data.name || 'Unnamed Asset',
-      type: data.type || 'Other',
-      quantity: Number(data.quantity) || 0,
-      buyPrice: Number(data.buyPrice) || 0,
-      currentPrice: Number(data.currentPrice) || Number(data.buyPrice) || 0,
-      currency: data.currency || 'INR',
-      isLiquid: Boolean(data.isLiquid || data.type === 'Cash' || data.type === 'SavingsAccount' || data.type === 'FixedDeposit'),
+      type,
+      quantity,
+      buyPrice: isLiquidBalance ? currentPrice : buyPrice,
+      currentPrice,
+      currency: data.currency || (isUs ? 'USD' : 'INR'),
+      isLiquid: isLiquidEmergencyAssetMcp({ type, name: data.name, isLiquid: Boolean(data.isLiquid) }),
       notes: data.notes,
       appSource: data.appSource,
     };
     assets.push(asset);
 
-    const val = asset.quantity * asset.currentPrice;
-    const inv = asset.quantity * asset.buyPrice;
+    const val = asset.quantity * asset.currentPrice * fx;
+    const inv = asset.quantity * asset.buyPrice * fx;
 
     totalCurrentValue += val;
     totalInvested += inv;
@@ -126,7 +195,7 @@ export async function getNetWorthOverview(uid: string): Promise<NetWorthOverview
     breakdown[key].percentage = Math.round(breakdown[key].percentage * 10) / 10;
   }
 
-  const calculatedNetWorth = Math.max(0, totalCurrentValue - totalLiabilities);
+  const calculatedNetWorth = totalCurrentValue - totalLiabilities;
 
   return {
     totalNetWorth: Math.round(calculatedNetWorth * 100) / 100,
@@ -168,8 +237,8 @@ export async function listAssets(
       quantity: Number(data.quantity) || 0,
       buyPrice: Number(data.buyPrice) || 0,
       currentPrice: Number(data.currentPrice) || Number(data.buyPrice) || 0,
-      currency: data.currency || 'INR',
-      isLiquid: Boolean(data.isLiquid || data.type === 'Cash' || data.type === 'SavingsAccount' || data.type === 'FixedDeposit'),
+      currency: data.currency || (isUsAssetMcp(data) ? 'USD' : 'INR'),
+      isLiquid: isLiquidEmergencyAssetMcp({ type: data.type, name: data.name, isLiquid: Boolean(data.isLiquid) }),
       notes: data.notes,
       appSource: data.appSource,
       interestRate: data.interestRate,
@@ -410,20 +479,29 @@ export async function getEmergencyRunway(uid: string): Promise<{
   const overview = await getNetWorthOverview(uid);
   const liquidNetWorth = overview.liquidAssets;
 
-  // Compute average monthly expenses over the last 3 months
-  const now = new Date();
-  const threeMonthsAgo = new Date();
-  threeMonthsAgo.setMonth(now.getMonth() - 3);
+  // Compute average monthly living burn across valid Expense months (excludes Buy investments)
+  const tx = await listTransactions(uid, { type: 'Expense' });
 
-  const tx = await listTransactions(uid, {
-    type: 'Expense',
-    startDate: threeMonthsAgo.toISOString(),
-  });
+  let totalLivingExpense = 0;
+  const distinctMonths = new Set<string>();
+  for (const t of tx) {
+    const amt = Number(t.amount) || 0;
+    if (amt <= 0) continue;
+    const d = t.date ? new Date(t.date) : null;
+    if (!d || isNaN(d.getTime())) continue;
+    totalLivingExpense += amt;
+    distinctMonths.add(`${d.getFullYear()}-${d.getMonth() + 1}`);
+  }
 
-  const totalSpentLast3Months = tx.reduce((sum, t) => sum + t.amount, 0);
-  const avgMonthlyBurn = totalSpentLast3Months > 0 ? totalSpentLast3Months / 3 : 25000; // Default estimate if no data
+  const avgMonthlyBurn =
+    distinctMonths.size > 0 && totalLivingExpense > 0
+      ? Math.round(totalLivingExpense / distinctMonths.size)
+      : 0;
 
-  const runwayMonths = avgMonthlyBurn > 0 ? Math.round((liquidNetWorth / avgMonthlyBurn) * 10) / 10 : 0;
+  const runwayMonths =
+    avgMonthlyBurn > 0 && liquidNetWorth > 0
+      ? Math.round((liquidNetWorth / avgMonthlyBurn) * 10) / 10
+      : 0;
 
   let status: 'safe' | 'adequate' | 'critical' = 'critical';
   if (runwayMonths >= 6) status = 'safe';
@@ -1154,13 +1232,60 @@ export async function recordSipExecution(
   uid: string,
   sipId: string,
   amount?: number,
-  notes?: string
+  notes?: string,
+  navOrPrice?: number
 ): Promise<{ success: boolean; message: string; transactionId: string; allottedUnits: number; nav: number }> {
   const safeSipId = assertValidDocId(sipId, 'SIP');
   const db = getFirestoreDb();
   const sipDocRef = db.doc(`users/${uid}/sips/${safeSipId}`);
   const today = new Date();
   const res = resolveMcpTradingDay(today);
+
+  // Pre-resolve authoritative NAV before starting the Firestore transaction
+  let preResolvedNav =
+    navOrPrice !== undefined && Number.isFinite(navOrPrice) && navOrPrice > 0
+      ? navOrPrice
+      : 0;
+
+  const preSipSnap = await sipDocRef.get();
+  if (!preSipSnap.exists) {
+    throw new Error(`SIP with ID "${safeSipId}" not found for user ${uid}.`);
+  }
+  const preSip = preSipSnap.data() as Sip;
+
+  if (preResolvedNav <= 0 && preSip.schemeCode) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const mfRes = await fetch(
+        `https://api.mfapi.in/mf/${encodeURIComponent(preSip.schemeCode)}/latest`,
+        { signal: controller.signal }
+      );
+      clearTimeout(timeout);
+      if (mfRes.ok) {
+        const mfJson = (await mfRes.json()) as { data?: Array<{ nav?: string }> };
+        const liveNav = Number(mfJson?.data?.[0]?.nav);
+        if (Number.isFinite(liveNav) && liveNav > 0) {
+          preResolvedNav = liveNav;
+        }
+      }
+    } catch {
+      // Fall through to historical/portfolio NAV check
+    }
+  }
+
+  if (preResolvedNav <= 0) {
+    const assetsSnap = await db.collection(`users/${uid}/assets`).get();
+    assetsSnap.forEach((d) => {
+      if (preResolvedNav > 0) return;
+      const a = d.data();
+      const matchesName =
+        a.name && preSip.name && a.name.trim().toLowerCase() === preSip.name.trim().toLowerCase();
+      if ((matchesName || d.id === preSip.id) && Number(a.currentPrice) > 0) {
+        preResolvedNav = Number(a.currentPrice);
+      }
+    });
+  }
 
   const txResultData = await db.runTransaction(async (tx) => {
     const snap = await tx.get(sipDocRef);
@@ -1171,12 +1296,14 @@ export async function recordSipExecution(
     const sip = snap.data() as Sip;
     const payAmount = amount !== undefined && amount > 0 ? amount : sip.amount;
 
-    // Realistic benchmark NAV estimation
-    let nav = 100.0;
-    if (/flexi|parag/i.test(sip.name)) nav = 86.42;
-    else if (/nifty|index|50/i.test(sip.name)) nav = 242.15;
-    else if (/small|quant/i.test(sip.name)) nav = 118.75;
-    else if (sip.category === 'Gold') nav = 68.5;
+    const lastKnownInstNav =
+      [...(sip.installments || [])].reverse().find((i) => Number(i.nav) > 0)?.nav || 0;
+    const nav = preResolvedNav > 0 ? preResolvedNav : Number(lastKnownInstNav) || 0;
+    if (!Number.isFinite(nav) || nav <= 0) {
+      throw new Error(
+        `Unable to determine a valid NAV/price for SIP "${sip.name}". Pass navOrPrice explicitly.`
+      );
+    }
 
     const allottedUnits = Math.round((payAmount / nav) * 1000) / 1000;
     const instNumber = (sip.installments || []).length + 1;

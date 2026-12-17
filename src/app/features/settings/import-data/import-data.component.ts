@@ -21,7 +21,7 @@ export class ImportDataComponent {
     closed = output<void>();
     imported = output<number>();
 
-    step = signal<'upload' | 'preview' | 'done'>('upload');
+    step = signal<'upload' | 'preview'>('upload');
     detectedPlatform = signal<ImportPlatform>('unknown');
     rows = signal<ParsedImportRow[]>([]);
     importing = signal(false);
@@ -62,7 +62,10 @@ export class ImportDataComponent {
     onFileSelected(e: Event) {
         const input = e.target as HTMLInputElement;
         const file = input.files?.[0];
-        if (file) this.processFile(file);
+        if (file) {
+            void this.processFile(file);
+        }
+        input.value = '';
     }
 
     private async processFile(file: File) {
@@ -162,7 +165,6 @@ export class ImportDataComponent {
                 this.importedCount.set(created);
                 this.updatedCount.set(updated);
                 this.skippedCount.set(skipped);
-                this.step.set('done');
                 this.importing.set(false);
                 this.cdr.markForCheck();
                 this.imported.emit(created + updated);

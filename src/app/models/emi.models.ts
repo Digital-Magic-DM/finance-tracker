@@ -14,6 +14,9 @@ export interface EmiPrepayment {
   date: string;
   amount: number;
   type: 'reduce_tenure' | 'reduce_emi';
+  appliedAfterMonth?: number;
+  previousEmi?: number;
+  newEmi?: number;
   note?: string;
 }
 

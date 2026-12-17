@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { TransactionService } from '../../services/transaction.service';
 import { SnackbarService } from '../../services/snackbar.service';
 import { Transaction, TransactionType, TRANSACTION_CATEGORIES } from '../../models/finance.models';
+import { parseDateSafe, toLocalDateKey } from '../../shared/utils/date.util';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ImportTransactionsComponent } from './import-transactions/import-transactions.component';
 import {
@@ -77,6 +78,26 @@ export class TransactionsComponent {
     txTypes = ['All', ...Object.values(TransactionType)];
     categories = TRANSACTION_CATEGORIES;
     banks = ['HDFC', 'SBI', 'ICICI', 'Axis', 'Kotak', 'CBP', 'Cash', 'Other'];
+
+    modalCategories = computed(() => {
+        const set = new Set<string>(this.categories);
+        for (const t of this.all()) {
+            if (t.category?.trim()) set.add(t.category.trim());
+        }
+        const cur = this.form().category?.trim();
+        if (cur) set.add(cur);
+        return Array.from(set);
+    });
+
+    modalBanks = computed(() => {
+        const set = new Set<string>(this.banks);
+        for (const t of this.all()) {
+            if (t.bank?.trim()) set.add(t.bank.trim());
+        }
+        const cur = this.form().bank?.trim();
+        if (cur) set.add(cur);
+        return Array.from(set);
+    });
 
     availableCategories = computed(() => {
         const dynamicCats = new Set<string>(this.categories);
@@ -443,15 +464,53 @@ export class TransactionsComponent {
         this.form.update((f) => ({ ...f, [field]: value }));
     }
 
+    toDateInputValue(date: any): string {
+        return toLocalDateKey(date) || toLocalDateKey(new Date());
+    }
+
+    updateFormDate(val: string) {
+        const d = parseDateSafe(val);
+        if (d) {
+            this.updateForm('date', d);
+        }
+    }
+
     async save() {
         if (this.saving()) return;
+        const data = this.form();
+        if (!data.description?.trim()) {
+            this.snackbar.show('Description / label is required', 'error');
+            return;
+        }
+        const amountNum = Number(data.amount);
+        if (!Number.isFinite(amountNum) || amountNum <= 0) {
+            this.snackbar.show('Amount must be greater than 0', 'error');
+            return;
+        }
+
         this.saving.set(true);
         try {
+            const payload: Omit<Transaction, 'id'> = {
+                ...data,
+                description: data.description.trim(),
+                amount: amountNum,
+                date: parseDateSafe(data.date) || new Date(),
+            };
             const id = this.editingId();
-            if (id) await this.txService.updateTransaction(id, this.form());
-            else await this.txService.addTransaction(this.form());
+            if (id) {
+                await this.txService.updateTransaction(id, payload);
+                this.snackbar.show('Transaction updated', 'success');
+            } else {
+                await this.txService.addTransaction(payload);
+                this.snackbar.show('Transaction added', 'success');
+            }
             this.closeModal();
-        } finally { this.saving.set(false); }
+        } catch (err: any) {
+            console.error('[Transactions] Save failed:', err);
+            this.snackbar.show(err?.message || 'Failed to save transaction. Please try again.', 'error');
+        } finally {
+            this.saving.set(false);
+        }
     }
 
     // ─── Multi-select & Delete ───────────────────
@@ -545,7 +604,6 @@ export class TransactionsComponent {
             this.snackbar.show('Failed to delete transactions. Please try again.', 'error');
         } finally {
             this.deleting.set(false);
-            this.closeDeleteModal(true);
         }
     }
 
@@ -566,7 +624,7 @@ export class TransactionsComponent {
             ...txs.map((t: any) => {
                 const d = this.formatDate(t.date);
                 return [
-                    d.toISOString().split('T')[0],
+                    toLocalDateKey(d),
                     t.type,
                     `"${(t.description || '').replace(/"/g, '""')}"`,
                     `"${(t.category || '').replace(/"/g, '""')}"`,
@@ -578,11 +636,12 @@ export class TransactionsComponent {
         ];
         const csv = rows.map((r) => r.join(',')).join('\n');
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = `transactions_${new Date().toISOString().split('T')[0]}.csv`;
+        a.href = url;
+        a.download = `transactions_${toLocalDateKey()}.csv`;
         a.click();
-        URL.revokeObjectURL(a.href);
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
 
     formatDate(date: any): Date {

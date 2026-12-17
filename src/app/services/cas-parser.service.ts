@@ -2,9 +2,8 @@ import { Injectable, inject } from '@angular/core';
 import * as pdfjsLib from 'pdfjs-dist';
 import { TickerRegistryService } from './ticker-registry.service';
 
-// Configure PDF.js worker
-// @ts-ignore - Dynamic import warning suppressed for Vite
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
+// Configure self-hosted PDF.js worker (CSP-safe & offline-capable)
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/assets/pdf.worker.min.mjs';
 
 export interface CasMetadata {
   depository: 'CDSL' | 'NSDL' | 'CAMS/KFintech' | 'Unknown';

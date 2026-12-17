@@ -12,6 +12,9 @@ import { GoalService } from '../../services/goal.service';
 import { AssetService } from '../../services/asset.service';
 import { SipService } from '../../services/sip.service';
 import { SnackbarService } from '../../services/snackbar.service';
+import { GoogleFinanceService } from '../../services/google-finance.service';
+import { PriceService } from '../../services/price.service';
+import { getAssetInrValue } from '../../shared/utils/portfolio-summary.util';
 import {
   Goal,
   GoalCategory,
@@ -41,6 +44,8 @@ export class GoalsComponent {
   assetService = inject(AssetService);
   sipService = inject(SipService);
   snackbar = inject(SnackbarService);
+  private googleFinance = inject(GoogleFinanceService);
+  private priceService = inject(PriceService);
 
   readonly GOAL_CONFIG = GOAL_CATEGORY_CONFIG;
   readonly categories: GoalCategory[] = [
@@ -520,9 +525,8 @@ export class GoalsComponent {
 
   // ── Helpers ──
   getAssetDisplayValue(a: Asset): number {
-    const price = a.currentPrice && a.currentPrice > 0 ? a.currentPrice : (a.buyPrice || 0);
-    const rate = a.currency === 'USD' ? 87.5 : 1;
-    return Math.round((a.quantity || 0) * price * rate);
+    const fx = this.priceService.isUSAsset(a) ? this.googleFinance.usdToInrRate() : 1;
+    return Math.round(getAssetInrValue(a, fx));
   }
 
   formatDateStr(dStr: string): string {

@@ -215,28 +215,10 @@ export class DeviceSessionService implements OnDestroy {
     }
 
     /**
-     * Resolves public IP address with timeout and graceful fallback
+     * Resolves client network metadata without pinging third-party IP trackers
      */
     private async resolveClientIp(): Promise<string> {
-        try {
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 2500);
-
-            const res = await fetch('https://api.ipify.org?format=json', {
-                signal: controller.signal
-            });
-            clearTimeout(timeoutId);
-
-            if (res.ok) {
-                const data = await res.json();
-                if (data?.ip && typeof data.ip === 'string') {
-                    return data.ip;
-                }
-            }
-        } catch {
-            // Gracefully ignore timeout, network failure, or ad-blocker
-        }
-        return 'Client Network';
+        return 'Private Client Session';
     }
 
     /**

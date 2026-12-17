@@ -193,10 +193,13 @@ export class SipService {
     const results: SipInstallment[] = [...(sip.installments || [])];
 
     // Determine planning window:
-    // Start generating from whichever is earlier: startDate or the current month,
+    // Start generating from whichever is later: startDate or 1 year ago,
     // up to `monthsAhead` from today.
-    let currYear = Math.max(startDate.getFullYear(), today.getFullYear() - 1);
-    let currMonth = currYear === today.getFullYear() ? today.getMonth() : startDate.getMonth();
+    const windowStart = new Date(today.getFullYear() - 1, today.getMonth(), 1);
+    const effectiveStart =
+      startDate > windowStart
+        ? new Date(startDate.getFullYear(), startDate.getMonth(), 1)
+        : windowStart;
 
     const targetDate = new Date(today.getFullYear(), today.getMonth() + monthsAhead, 1);
     const endYear = targetDate.getFullYear();
@@ -204,57 +207,67 @@ export class SipService {
 
     let installmentNumber = (sip.installments || []).length;
 
-    while (currYear < endYear || (currYear === endYear && currMonth <= endMonth)) {
-      const maxDaysInMonth = new Date(currYear, currMonth + 1, 0).getDate();
-      const clampedDay = Math.min(sip.sipDay || 10, maxDaysInMonth);
-      const scheduledDateObj = new Date(currYear, currMonth, clampedDay);
+    const addScheduledDate = (scheduledDateObj: Date) => {
+      if (scheduledDateObj < startDate || (endDate && scheduledDateObj > endDate)) {
+        return;
+      }
+      const resolution = this.calendar.resolveTradingDay(scheduledDateObj);
+      const deterministicId = `${sip.id}_${resolution.scheduledDate.replace(/-/g, '')}`;
 
-      // Verify bounds: >= startDate and (<= endDate if defined)
-      if (scheduledDateObj >= startDate && (!endDate || scheduledDateObj <= endDate)) {
-        const resolution = this.calendar.resolveTradingDay(scheduledDateObj);
-        const deterministicId = `${sip.id}_${resolution.scheduledDate.replace(/-/g, '')}`;
+      // Idempotency check: if already exists, preserve it untouched!
+      if (!existingMap.has(deterministicId) && !existingMap.has(resolution.scheduledDate)) {
+        installmentNumber++;
+        const effectiveAmount = this.calculateEffectiveAmount(sip, installmentNumber, scheduledDateObj);
 
-        // Idempotency check: if already exists, preserve it untouched!
-        if (!existingMap.has(deterministicId) && !existingMap.has(resolution.scheduledDate)) {
-          installmentNumber++;
-          const effectiveAmount = this.calculateEffectiveAmount(sip, installmentNumber);
+        const newInstallment: SipInstallment = {
+          id: deterministicId,
+          installmentNumber,
+          scheduledDate: resolution.scheduledDate,
+          executionDate: resolution.executionDate,
+          amount: effectiveAmount,
+          paymentStatus: 'Pending',
+          allotmentStatus: 'Pending',
+          reconciliationStatus: 'Unreconciled',
+          status: 'Scheduled',
+          isMarketShifted: resolution.wasShifted,
+          shiftReason: resolution.reason,
+          autoExecuted: false,
+          notes: resolution.wasShifted
+            ? `Market holiday rollover: Scheduled on ${resolution.scheduledDate} ➔ Trading day ${resolution.executionDate}`
+            : 'Scheduled for mutual fund cutoff window.',
+        };
 
-          const newInstallment: SipInstallment = {
-            id: deterministicId,
-            installmentNumber,
-            scheduledDate: resolution.scheduledDate,
-            executionDate: resolution.executionDate,
-            amount: effectiveAmount,
-            paymentStatus: 'Pending',
-            allotmentStatus: 'Pending',
-            reconciliationStatus: 'Unreconciled',
-            status: 'Scheduled',
-            isMarketShifted: resolution.wasShifted,
-            shiftReason: resolution.reason,
-            autoExecuted: false,
-            notes: resolution.wasShifted
-              ? `Market holiday rollover: Scheduled on ${resolution.scheduledDate} ➔ Trading day ${resolution.executionDate}`
-              : 'Scheduled for mutual fund cutoff window.',
-          };
+        results.push(newInstallment);
+        existingMap.set(deterministicId, newInstallment);
+        existingMap.set(resolution.scheduledDate, newInstallment);
+      }
+    };
 
-          results.push(newInstallment);
-          existingMap.set(deterministicId, newInstallment);
-          existingMap.set(resolution.scheduledDate, newInstallment);
+    if (sip.frequency === 'Weekly') {
+      const targetEndDate = new Date(endYear, endMonth + 1, 0);
+      let cursor = new Date(startDate);
+      const minDate = effectiveStart > startDate ? effectiveStart : startDate;
+      while (cursor < minDate) {
+        cursor.setDate(cursor.getDate() + 7);
+      }
+      while (cursor <= targetEndDate && (!endDate || cursor <= endDate)) {
+        addScheduledDate(new Date(cursor));
+        cursor.setDate(cursor.getDate() + 7);
+      }
+    } else {
+      let currYear = effectiveStart.getFullYear();
+      let currMonth = effectiveStart.getMonth();
+
+      while (currYear < endYear || (currYear === endYear && currMonth <= endMonth)) {
+        const maxDaysInMonth = new Date(currYear, currMonth + 1, 0).getDate();
+        const clampedDay = Math.min(sip.sipDay || 10, maxDaysInMonth);
+        addScheduledDate(new Date(currYear, currMonth, clampedDay));
+
+        currMonth += sip.frequency === 'Quarterly' ? 3 : 1;
+        if (currMonth > 11) {
+          currYear += Math.floor(currMonth / 12);
+          currMonth = currMonth % 12;
         }
-      }
-
-      // Increment by frequency
-      if (sip.frequency === 'Quarterly') {
-        currMonth += 3;
-      } else if (sip.frequency === 'Weekly') {
-        currMonth += 1; // Simplified monthly cycle for schedule engine
-      } else {
-        currMonth += 1;
-      }
-
-      if (currMonth > 11) {
-        currYear += Math.floor(currMonth / 12);
-        currMonth = currMonth % 12;
       }
     }
 
@@ -628,13 +641,28 @@ export class SipService {
 
   // ── Calculation Utilities ──
 
-  calculateEffectiveAmount(sip: Sip, installmentNumber: number): number {
+  calculateEffectiveAmount(sip: Sip, installmentNumber: number, installmentDate?: Date | string): number {
     if (!sip.stepUp || !sip.stepUp.enabled) {
       return sip.amount;
     }
 
-    const freq = sip.stepUp.frequencyMonths || 12;
-    const stepUpCount = Math.floor((installmentNumber - 1) / freq);
+    const freq = Math.max(1, sip.stepUp.frequencyMonths || 12);
+    let stepUpCount = 0;
+    if (installmentDate && sip.startDate) {
+      const startD = this.calendar.parseDate(sip.startDate);
+      const curD =
+        installmentDate instanceof Date
+          ? installmentDate
+          : this.calendar.parseDate(installmentDate);
+      const elapsedMonths =
+        (curD.getFullYear() - startD.getFullYear()) * 12 + (curD.getMonth() - startD.getMonth());
+      stepUpCount = Math.max(0, Math.floor(elapsedMonths / freq));
+    } else {
+      const monthsPerInstallment =
+        sip.frequency === 'Weekly' ? 12 / 52 : sip.frequency === 'Quarterly' ? 3 : 1;
+      const elapsedMonths = Math.max(0, (installmentNumber - 1) * monthsPerInstallment);
+      stepUpCount = Math.floor(elapsedMonths / freq);
+    }
     if (stepUpCount <= 0) return sip.amount;
 
     let amt = sip.amount;
@@ -663,6 +691,29 @@ export class SipService {
     if (nextInst) return nextInst.executionDate;
 
     // Fallback: calculate using calendar
+    if (sip.frequency === 'Weekly') {
+      const anchor = this.calendar.parseDate(sip.startDate || todayStr);
+      const cursor = new Date(anchor);
+      while (cursor < today) {
+        cursor.setDate(cursor.getDate() + 7);
+      }
+      for (let i = 0; i < 52; i++) {
+        const resolution = this.calendar.resolveTradingDay(cursor);
+        const isAlreadyHandled = (sip.installments || []).some(
+          (inst) =>
+            inst.scheduledDate === resolution.scheduledDate &&
+            (inst.allotmentStatus === 'Confirmed' ||
+              inst.status === 'Executed' ||
+              inst.status === 'Skipped')
+        );
+        if (!isAlreadyHandled && resolution.executionDate >= todayStr) {
+          return resolution.executionDate;
+        }
+        cursor.setDate(cursor.getDate() + 7);
+      }
+      return undefined;
+    }
+
     let year = today.getFullYear();
     let month = today.getMonth();
 
@@ -684,7 +735,7 @@ export class SipService {
         return resolution.executionDate;
       }
 
-      month++;
+      month += sip.frequency === 'Quarterly' ? 3 : 1;
       if (month > 11) {
         year += Math.floor(month / 12);
         month = month % 12;
@@ -768,14 +819,25 @@ export class SipService {
     }
 
     const navSnapshot = await this.navService.getNavForDate(sip.schemeCode || sip.isin || sip.name, todayStr);
-    const nav = navSnapshot ? navSnapshot.nav : 100;
+    const lastConfirmedNav = [...(sip.installments || [])]
+      .reverse()
+      .find((i) => i.nav && i.nav > 0)?.nav;
+    const nav = navSnapshot?.nav && navSnapshot.nav > 0 ? navSnapshot.nav : (lastConfirmedNav || 0);
+    if (nav <= 0) {
+      this.snackbar.show(
+        `Live NAV unavailable for "${sip.name}". Open the installment and enter the allotted NAV & units manually.`,
+        'info',
+        6000
+      );
+      return;
+    }
     const units = Math.round((inst.amount / nav) * 1000) / 1000;
 
     await this.confirmInstallmentManually(sip.id, inst.id, {
       allotmentDate: navSnapshot ? navSnapshot.navDate : todayStr,
       nav,
       units,
-      notes: 'Manually confirmed via SIP Dashboard.',
+      notes: navSnapshot ? 'Manually confirmed via live NAV.' : 'Manually confirmed via last known NAV.',
     });
   }
 

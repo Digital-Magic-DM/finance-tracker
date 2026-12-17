@@ -3,6 +3,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import * as ExcelJS from 'exceljs';
 import { SnackbarService } from './snackbar.service';
+import { DEFAULT_USD_TO_INR_FALLBACK } from '../shared/utils/portfolio-summary.util';
 
 export interface ReportMetadata {
     title: string;
@@ -472,6 +473,20 @@ export class ReportExportService {
     /**
      * Helper to classify assets into clean, dedicated categories
      */
+    private isUsAsset(a: any): boolean {
+        const exch = String(a?.exchange || '').toUpperCase();
+        return (
+            a?.type === 'USStock' ||
+            a?.rawType === 'USStock' ||
+            a?.currency === 'USD' ||
+            a?.isUS === true ||
+            exch === 'NASDAQ' ||
+            exch === 'NYSE' ||
+            exch === 'AMEX' ||
+            String(a?.type || '').toLowerCase().includes('us stock')
+        );
+    }
+
     private categorizeAssets(assets: any[], usdRate: number) {
         const indianStocks: any[] = [];
         const usStocks: any[] = [];
@@ -481,7 +496,7 @@ export class ReportExportService {
         const otherAssets: any[] = [];
 
         for (const a of assets || []) {
-            const isUS = a.type === 'USStock' || a.currency === 'USD';
+            const isUS = this.isUsAsset(a);
             if (isUS) {
                 usStocks.push(a);
             } else if (a.type === 'Stock' || a.type === 'ETF') {
@@ -498,11 +513,11 @@ export class ReportExportService {
         }
 
         const getValINR = (a: any) => {
-            const isUS = a.type === 'USStock' || a.currency === 'USD';
+            const isUS = this.isUsAsset(a);
             const fx = isUS ? usdRate : 1;
             const isCashLike = a.type === 'Cash' || a.type === 'SavingsAccount';
             const qty = isCashLike ? 1 : (a.quantity != null ? a.quantity : 1);
-            const cp = a.currentPrice != null ? a.currentPrice : (a.buyPrice || 0);
+            const cp = (a.currentPrice != null && Number(a.currentPrice) > 0) ? Number(a.currentPrice) : (Number(a.buyPrice) || 0);
             return qty * cp * fx;
         };
 
@@ -1293,12 +1308,12 @@ export class ReportExportService {
         ];
 
         const rows = sortedAssets.map((a: any) => {
-            const isUS = a.type === 'USStock' || a.currency === 'USD';
+            const isUS = this.isUsAsset(a);
             const fx = isUS ? usdRate : 1;
             const isCashLike = a.type === 'Cash' || a.type === 'SavingsAccount';
             const qty = isCashLike ? 1 : (a.quantity != null ? a.quantity : 1);
             const bp = a.buyPrice != null ? a.buyPrice : 0;
-            const cp = a.currentPrice != null ? a.currentPrice : bp;
+            const cp = (a.currentPrice != null && Number(a.currentPrice) > 0) ? Number(a.currentPrice) : bp;
             const invNative = qty * bp;
             const valNative = qty * cp;
             const plNative = isCashLike ? 0 : (valNative - invNative);
@@ -1372,13 +1387,13 @@ export class ReportExportService {
 
         const fStr = data.fromDate || 'all';
         const tStr = data.toDate || 'present';
-        const usdRate = data.usdRate || data.portfolio?.usdRate || 87.5;
+        const usdRate = data.usdRate || data.portfolio?.usdRate || DEFAULT_USD_TO_INR_FALLBACK;
         const cat = this.categorizeAssets(data.assets || [], usdRate);
 
         if (format === 'pdf') {
             // Section 1: High-Level Asset Category Allocation
             const allocationRows = data.portfolio.breakdownList.map((b: any) => {
-                const isUS = b.isUS || b.rawType === 'USStock' || b.type.toLowerCase().includes('us stock');
+                const isUS = this.isUsAsset(b);
                 const label = isUS && b.valueUSD
                     ? `${b.type} (USD $${b.valueUSD.toFixed(2)})`
                     : b.type;
@@ -1453,7 +1468,7 @@ export class ReportExportService {
                 { header: 'Allocation %', key: 'allocation', width: 16 },
             ];
             const allocRows = data.portfolio.breakdownList.map((b: any) => {
-                const isUS = b.isUS || b.rawType === 'USStock' || b.type.toLowerCase().includes('us stock');
+                const isUS = this.isUsAsset(b);
                 const label = isUS && b.valueUSD
                     ? `${b.type} (USD $${b.valueUSD.toFixed(2)})`
                     : b.type;
@@ -1635,12 +1650,12 @@ export class ReportExportService {
         ];
 
         const dateStr = new Date().toISOString().slice(0, 10);
-        const usdRate = data.usdRate || data.portfolio?.usdRate || 87.5;
+        const usdRate = data.usdRate || data.portfolio?.usdRate || DEFAULT_USD_TO_INR_FALLBACK;
         const cat = this.categorizeAssets(data.assets || [], usdRate);
 
         if (format === 'pdf') {
             const allocRows = data.portfolio.breakdownList.map((b: any) => {
-                const isUS = b.isUS || b.rawType === 'USStock' || b.type.toLowerCase().includes('us stock');
+                const isUS = this.isUsAsset(b);
                 const label = isUS && b.valueUSD
                     ? `${b.type} (USD $${b.valueUSD.toFixed(2)})`
                     : b.type;
@@ -1680,7 +1695,7 @@ export class ReportExportService {
                 { header: 'Allocation %', key: 'allocation', width: 16 }
             ];
             const allocRows = data.portfolio.breakdownList.map((b: any) => {
-                const isUS = b.isUS || b.rawType === 'USStock' || b.type.toLowerCase().includes('us stock');
+                const isUS = this.isUsAsset(b);
                 const label = isUS && b.valueUSD
                     ? `${b.type} (USD $${b.valueUSD.toFixed(2)})`
                     : b.type;
@@ -1755,7 +1770,7 @@ export class ReportExportService {
 
         if (format === 'pdf') {
             const rows = data.stocks.rows.map((s: any) => {
-                const isUS = s.isUS || s.currency === 'USD' || s.type === 'USStock';
+                const isUS = this.isUsAsset(s);
                 const sym = isUS ? '$' : 'Rs. ';
                 return [
                     s.symbol || '-',
@@ -2040,8 +2055,8 @@ export class ReportExportService {
                             inst.scheduledDate || '-',
                             inst.status || 'Success',
                             this.formatCurrency(inst.amount),
-                            inst.unitsAllotted ? Number(inst.unitsAllotted).toFixed(3) : '-',
-                            inst.navOrPrice ? this.formatCurrency(inst.navOrPrice) : '-'
+                            inst.units ?? inst.unitsAllotted ? Number(inst.units ?? inst.unitsAllotted).toFixed(3) : '-',
+                            inst.nav ?? inst.navOrPrice ? this.formatCurrency(inst.nav ?? inst.navOrPrice) : '-'
                         ]);
                     });
                 }
@@ -2120,8 +2135,8 @@ export class ReportExportService {
                             scheduledDate: inst.scheduledDate || '',
                             status: inst.status || 'Success',
                             amount: inst.amount || 0,
-                            units: inst.unitsAllotted || 0,
-                            price: inst.navOrPrice || 0
+                            units: inst.units ?? inst.unitsAllotted ?? 0,
+                            price: inst.nav ?? inst.navOrPrice ?? 0
                         });
                     });
                 }

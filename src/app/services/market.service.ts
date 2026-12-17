@@ -1,8 +1,11 @@
 import { Injectable, signal, inject, computed } from '@angular/core';
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { timer, firstValueFrom } from 'rxjs';
 import { switchMap, shareReplay, map } from 'rxjs/operators';
 import { toSignal } from '@angular/core/rxjs-interop';
+import { AuthService } from './auth.service';
+import { McpAuthService } from './mcp-auth.service';
+import { MarketCalendarService } from './market-calendar.service';
 
 export interface MarketIndex {
     name: string;
@@ -29,33 +32,42 @@ const STOCK_UNIVERSE = [
 @Injectable({ providedIn: 'root' })
 export class MarketService {
     private http = inject(HttpClient);
+    private authService = inject(AuthService);
+    private mcpAuth = inject(McpAuthService);
+    private calendar = inject(MarketCalendarService);
+
     private readonly PROXIES = [
-        'https://corsproxy.io/?url=',
-        'https://api.codetabs.com/v1/proxy?quest=',
         'https://api.allorigins.win/raw?url=',
     ];
     private lastData: any = null;
     isFetching = signal(false);
 
     private isMarketOpen(): boolean {
-        const now = new Date();
-        // Indian Standard Time is UTC+5:30
-        const istOffset = 5.5 * 60 * 60 * 1000;
-        const istTime = new Date(now.getTime() + (now.getTimezoneOffset() * 60000) + istOffset);
+        const istTime = this.getISTTime();
+        if (!this.calendar.isTradingDay(istTime)) return false;
 
-        const day = istTime.getDay(); // 0: Sun, 1: Mon, ..., 6: Sat
-        const hours = istTime.getHours();
-        const minutes = istTime.getMinutes();
-        const currentTimeInMinutes = hours * 60 + minutes;
-
+        const currentTimeInMinutes = istTime.getHours() * 60 + istTime.getMinutes();
         const marketOpen = 9 * 60 + 15; // 9:15 AM
         const marketClose = 15 * 60 + 30; // 3:30 PM
 
-        // Mon-Fri and between 9:15 AM and 3:30 PM
-        const isWeekday = day >= 1 && day <= 5;
-        const isTimeRange = currentTimeInMinutes >= marketOpen && currentTimeInMinutes <= marketClose;
+        return currentTimeInMinutes >= marketOpen && currentTimeInMinutes <= marketClose;
+    }
 
-        return isWeekday && isTimeRange;
+    private async fetchBackendSummary(): Promise<any | null> {
+        const idToken = await this.authService.getIdToken();
+        if (!idToken) return null;
+        try {
+            const headers = new HttpHeaders({ Authorization: `Bearer ${idToken}` });
+            const res: any = await firstValueFrom(
+                this.http.get(`${this.mcpAuth.serverBaseUrl}/api/market/india-summary`, { headers })
+            );
+            if (res && res.indexes && (res.indexes.nifty50?.lastPrice > 0 || res.topGainers?.length > 0)) {
+                return res;
+            }
+        } catch {
+            // Fall through to public fallback if backend unavailable
+        }
+        return null;
     }
 
     private async fetchFromYahoo(symbol: string): Promise<any> {
@@ -68,15 +80,22 @@ export class MarketService {
                 try {
                     const proxyUrl = `${proxy}${encodeURIComponent(url)}`;
                     const response: any = await firstValueFrom(this.http.get(proxyUrl));
-                    const meta = response?.chart?.result?.[0]?.meta;
-                    if (meta) {
+                    const result0 = response?.chart?.result?.[0];
+                    const meta = result0?.meta;
+                    const price = Number(meta?.regularMarketPrice);
+                    if (meta && Number.isFinite(price) && price > 0) {
+                        const prevCloseRaw = Number(meta.previousClose ?? meta.chartPreviousClose);
+                        const hasPrev = Number.isFinite(prevCloseRaw) && prevCloseRaw > 0;
+                        const change = hasPrev ? price - prevCloseRaw : 0;
+                        const changePercent = hasPrev ? (change / prevCloseRaw) * 100 : 0;
+                        const rawVol = Number(meta.regularMarketVolume ?? result0?.indicators?.quote?.[0]?.volume?.[0] ?? 0);
                         return {
                             symbol: meta.symbol,
-                            price: meta.regularMarketPrice,
-                            prevClose: meta.previousClose,
-                            change: meta.regularMarketPrice - meta.previousClose,
-                            changePercent: ((meta.regularMarketPrice - meta.previousClose) / meta.previousClose) * 100,
-                            volume: 0 // Deep volume not available in meta
+                            price,
+                            prevClose: hasPrev ? prevCloseRaw : price,
+                            change,
+                            changePercent,
+                            volume: Number.isFinite(rawVol) && rawVol > 0 ? rawVol : 0
                         };
                     }
                 } catch (err) {
@@ -122,16 +141,26 @@ export class MarketService {
         return null;
     }
 
-    // Poll every 60s when market is open, every 5 min when closed
-    marketSummary$ = timer(0, 15000).pipe(
+    // Poll every 60s when market is open, every 5 min when closed; stops when unsubscribed
+    marketSummary$ = timer(0, 60000).pipe(
         switchMap(async (tick) => {
             const isOpen = this.isMarketOpen();
-            // When market is closed, only refetch every 5 min (every 20th tick at 15s)
-            if (!isOpen && this.lastData && tick % 20 !== 0) {
+            // When market is closed, only refetch every 5 min (every 5th tick at 60s)
+            if (!isOpen && this.lastData && tick % 5 !== 0) {
                 return { ...this.lastData, isClosed: true };
             }
 
             this.isFetching.set(true);
+
+            // Tier 0: Authenticated Render Backend Summary Proxy
+            const backendData = await this.fetchBackendSummary();
+            if (backendData) {
+                const res = { ...backendData, isClosed: !isOpen };
+                this.lastData = res;
+                this.isFetching.set(false);
+                return res;
+            }
+
             let nifty, sensex, processed;
 
             try {
@@ -177,6 +206,16 @@ export class MarketService {
                 }
             }
 
+            const hasFreshData = Boolean(
+                (nifty?.price && nifty.price > 0) ||
+                (sensex?.price && sensex.price > 0) ||
+                (processed && processed.length > 0)
+            );
+            if (!hasFreshData && this.lastData) {
+                this.isFetching.set(false);
+                return { ...this.lastData, isClosed: !isOpen, stale: true };
+            }
+
             const result = {
                 indexes: {
                     nifty50: {
@@ -197,11 +236,13 @@ export class MarketService {
                 isClosed: !isOpen
             };
 
-            this.lastData = result;
+            if (hasFreshData) {
+                this.lastData = result;
+            }
             this.isFetching.set(false);
             return result;
         }),
-        shareReplay(1)
+        shareReplay({ bufferSize: 1, refCount: true })
     );
 
     // Individual signals derived from summary
@@ -241,18 +282,12 @@ export class MarketService {
         const currentTimeInMinutes = istTime.getHours() * 60 + istTime.getMinutes();
         const marketOpenMinutes = 9 * 60 + 15;
 
-        // If it's already past 9:15 AM today, or it's weekend, find the next weekday
-        if (currentTimeInMinutes >= marketOpenMinutes || istTime.getDay() === 0 || istTime.getDay() === 6) {
-            // Move to next day
+        // If it's already past 9:15 AM today, or it's weekend/holiday, find the next open trading day
+        if (currentTimeInMinutes >= marketOpenMinutes || !this.calendar.isTradingDay(istTime)) {
             nextOpen.setDate(nextOpen.getDate() + 1);
-            
-            // Skip weekends
-            while (nextOpen.getDay() === 0 || nextOpen.getDay() === 6) {
+            while (!this.calendar.isTradingDay(nextOpen)) {
                 nextOpen.setDate(nextOpen.getDate() + 1);
             }
-        } else if (istTime.getDay() >= 1 && istTime.getDay() <= 5) {
-            // It's a weekday and before 9:15 AM, today at 9:15 AM is the next open
-            // (Already set by initial nextOpen value)
         }
 
         return nextOpen;
@@ -280,7 +315,7 @@ export class MarketService {
                 formatted: `${hours}h ${minutes}m ${seconds}s`
             };
         }),
-        shareReplay(1)
+        shareReplay({ bufferSize: 1, refCount: true })
     );
 
     timeUntilOpen = toSignal(this.countdownInterval$, { initialValue: null });

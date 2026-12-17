@@ -2,6 +2,8 @@ import { Routes } from '@angular/router';
 import { authGuard } from './auth/auth.guard';
 import { authRedirectGuard } from './auth/auth-redirect.guard';
 import { pinSetupGuard } from './auth/pin-setup.guard';
+import { sectionVisibilityGuard } from './auth/section-visibility.guard';
+import { devLocalhostGuard, devLocalhostMatchGuard } from './auth/dev-localhost.guard';
 
 export const routes: Routes = [
     {
@@ -71,11 +73,15 @@ export const routes: Routes = [
             },
             {
                 path: 'assets',
+                canActivate: [sectionVisibilityGuard],
+                data: { section: 'assets' },
                 loadComponent: () =>
                     import('./features/assets/assets.component').then((m) => m.AssetsComponent),
             },
             {
                 path: 'assets/analysis',
+                canActivate: [sectionVisibilityGuard],
+                data: { section: 'assets' },
                 loadComponent: () =>
                     import('./features/assets/portfolio-analysis/portfolio-analysis.component').then(
                         (m) => m.PortfolioAnalysisComponent
@@ -83,31 +89,43 @@ export const routes: Routes = [
             },
             {
                 path: 'transactions',
+                canActivate: [sectionVisibilityGuard],
+                data: { section: 'transactions' },
                 loadComponent: () =>
                     import('./features/transactions/transactions.component').then((m) => m.TransactionsComponent),
             },
             {
                 path: 'sip',
+                canActivate: [sectionVisibilityGuard],
+                data: { section: 'sip' },
                 loadComponent: () =>
                     import('./features/sip/sip.component').then((m) => m.SipComponent),
             },
             {
                 path: 'goals',
+                canActivate: [sectionVisibilityGuard],
+                data: { section: 'goals' },
                 loadComponent: () =>
                     import('./features/goals/goals.component').then((m) => m.GoalsComponent),
             },
             {
                 path: 'analytics',
+                canActivate: [sectionVisibilityGuard],
+                data: { section: 'analytics' },
                 loadComponent: () =>
                     import('./features/analytics/analytics.component').then((m) => m.AnalyticsComponent),
             },
             {
                 path: 'essentials',
+                canActivate: [sectionVisibilityGuard],
+                data: { section: 'essentials' },
                 loadComponent: () =>
                     import('./features/essentials/essentials.component').then((m) => m.EssentialsComponent),
             },
             {
                 path: 'emi',
+                canActivate: [sectionVisibilityGuard],
+                data: { section: 'emi' },
                 loadComponent: () =>
                     import('./features/emi/emi.component').then((m) => m.EmiComponent),
             },
@@ -118,6 +136,8 @@ export const routes: Routes = [
             },
             {
                 path: 'market',
+                canActivate: [sectionVisibilityGuard],
+                data: { section: 'market' },
                 loadComponent: () =>
                     import('./features/market-dashboard/market-dashboard.component').then(
                         (m) => m.MarketDashboardComponent
@@ -125,9 +145,11 @@ export const routes: Routes = [
             },
         ],
     },
-    // ── Developer Tools (localhost only, not linked in public navigation) ──
+    // ── Developer Tools (localhost / dev mode only) ──
     {
         path: 'dev/cas-parser',
+        canMatch: [devLocalhostMatchGuard],
+        canActivate: [devLocalhostGuard],
         loadComponent: () =>
             import('./features/dev/cas-parser-test/cas-parser-test.component').then(
                 (m) => m.CasParserTestComponent
@@ -135,6 +157,8 @@ export const routes: Routes = [
     },
     {
         path: 'dev/cas-parser-test',
+        canMatch: [devLocalhostMatchGuard],
+        canActivate: [devLocalhostGuard],
         loadComponent: () =>
             import('./features/dev/cas-parser-test/cas-parser-test.component').then(
                 (m) => m.CasParserTestComponent

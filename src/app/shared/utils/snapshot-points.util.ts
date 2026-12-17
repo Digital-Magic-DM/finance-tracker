@@ -29,9 +29,12 @@ function resolveAssetPrice(asset: Asset): number {
 
 function toIsoDate(value: Date | string | undefined): string | null {
   if (!value) return null;
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim())) {
+    return value.trim();
+  }
   const d = value instanceof Date ? value : new Date(value);
   if (isNaN(d.getTime())) return null;
-  return d.toISOString().split('T')[0];
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function computeInvestedAtDate(
@@ -150,7 +153,9 @@ export function buildSegmentNetWorthPoints(
     });
   }
 
-  const today = options.todayStr ?? new Date().toISOString().split('T')[0];
+  const now = new Date();
+  const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = options.todayStr ?? localToday;
 
   if (segmentAssets.length > 0) {
     const roundedCurr = Math.round(currentValue);
@@ -188,6 +193,7 @@ export function buildSegmentNetWorthPoints(
         (1000 * 3600 * 24);
       if (pointsMap.size <= 2 || daysDiff > 14) {
         let cumulativeCost = 0;
+        const syntheticDates = new Set<string>();
         for (const a of sortedAssets) {
           const dateStr = toIsoDate(a.purchaseDate);
           if (!dateStr) continue;
@@ -196,10 +202,11 @@ export function buildSegmentNetWorthPoints(
 
           const d = new Date(dateStr);
           if (
-            !pointsMap.has(dateStr) &&
-            d.getTime() < earliestSnapshotDate.getTime()
+            d.getTime() < earliestSnapshotDate.getTime() &&
+            (!pointsMap.has(dateStr) || syntheticDates.has(dateStr))
           ) {
             const rounded = Math.round(cumulativeCost);
+            syntheticDates.add(dateStr);
             pointsMap.set(dateStr, {
               date: dateStr,
               value: rounded,

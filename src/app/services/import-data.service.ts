@@ -1,13 +1,12 @@
 import { Injectable, inject } from '@angular/core';
-import * as XLSX from 'xlsx';
 import * as pdfjsLib from 'pdfjs-dist';
 import { AssetService } from './asset.service';
 import { Asset, AssetType } from '../models/finance.models';
 import { TickerRegistryService } from './ticker-registry.service';
+import { parseSpreadsheetBuffer } from '../shared/utils/spreadsheet-parser.util';
 
-// Configure PDF.js worker
-// @ts-ignore - The dynamic import warning is suppressed for Vite
-pdfjsLib.GlobalWorkerOptions.workerSrc = `https://cdnjs.cloudflare.com/ajax/libs/pdf.js/${pdfjsLib.version}/pdf.worker.min.mjs`;
+// Configure self-hosted PDF.js worker (CSP-safe & offline-capable)
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/assets/pdf.worker.min.mjs';
 
 export type ImportPlatform = 'groww-stock' | 'groww-mf' | 'indmoney' | 'indmoney-us' | 'indmoney-pdf' | 'cdsl-pdf' | 'unknown';
 
@@ -163,10 +162,8 @@ export class ImportDataService {
         }
 
         const data = await this.readFileAsArrayBuffer(file);
-        const workbook = XLSX.read(data, { type: 'array' });
-        const sheetName = workbook.SheetNames[0];
-        const sheet = workbook.Sheets[sheetName];
-        const allRows: any[][] = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+        const sheets = await parseSpreadsheetBuffer(data, file.name);
+        const allRows: any[][] = sheets[0]?.rows || [];
 
         // Check for INDmoney US Stocks statement (Alpaca / US holdings)
         if (this.isINDmoneyUSReport(allRows)) {
@@ -752,12 +749,12 @@ export class ImportDataService {
                 type: isMf ? AssetType.MutualFund : (isEtf ? AssetType.ETF : AssetType.Stock),
                 quantity: item.qty,
                 buyPrice: item.rate,
-                currentPrice: 0,
+                currentPrice: item.rate,
                 symbol: cleanSym,
                 currency: 'INR',
                 purchaseDate: new Date(),
                 appSource: appName,
-                notes: `Imported from ${appName} (ISIN: ${item.isin})`,
+                notes: `Imported from ${appName} PDF (ISIN: ${item.isin}; valuation rate used as cost baseline — edit avg buy price if known)`,
             };
         });
 
@@ -869,8 +866,12 @@ export function isAssetMatch(imported: Omit<Asset, 'id'>, existing: Asset): bool
     const normExist = normalizeName(existing.name);
     if (normImp && normExist) {
         if (normImp === normExist) return true;
-        const subImp = normImp.replace(/ltd$/, 'limited').replace(/limited$/, 'ltd');
-        if (subImp === normExist) return true;
+        const altImp = normImp.endsWith('limited')
+            ? normImp.slice(0, -7) + 'ltd'
+            : normImp.endsWith('ltd')
+                ? normImp.slice(0, -3) + 'limited'
+                : normImp;
+        if (altImp === normExist) return true;
     }
 
     // 3. Substring match for mutual funds

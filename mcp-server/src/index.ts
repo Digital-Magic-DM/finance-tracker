@@ -98,6 +98,7 @@ function createRateLimiter(options: { windowMs: number; max: number }) {
 
 const oauthRateLimiter = createRateLimiter({ windowMs: 15 * 60 * 1000, max: 60 });
 const mcpRateLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 180 });
+const apiProxyRateLimiter = createRateLimiter({ windowMs: 60 * 1000, max: 120 });
 
 app.use(
   cors({
@@ -1098,6 +1099,231 @@ app.get('/connect', (_req: Request, res: Response) => {
 
 app.get('/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok', uptime: process.uptime() });
+});
+
+// ---------------------------------------------------------------------------
+// Authenticated Proxy Endpoints (OpenFIGI & Yahoo Finance Quote / India Summary)
+// ---------------------------------------------------------------------------
+const ALLOWED_OPENFIGI_ID_TYPES = new Set([
+  'ID_ISIN',
+  'TICKER',
+  'COMPOSITE_ID_BB_GLOBAL',
+  'ID_BB_GLOBAL',
+  'ID_SEDOL',
+  'ID_CUSIP',
+]);
+
+app.post('/api/openfigi/mapping', apiProxyRateLimiter, authMiddleware, async (req: Request, res: Response) => {
+  try {
+    const jobs = req.body;
+    if (!Array.isArray(jobs) || jobs.length === 0 || jobs.length > 10) {
+      res.status(400).json({ error: 'Request body must be an array of 1 to 10 OpenFIGI mapping jobs' });
+      return;
+    }
+
+    const sanitizedJobs = [];
+    for (const job of jobs) {
+      if (!job || typeof job !== 'object') {
+        res.status(400).json({ error: 'Invalid OpenFIGI mapping job object' });
+        return;
+      }
+      const idType = String((job as Record<string, unknown>).idType || '').trim();
+      const idValue = String((job as Record<string, unknown>).idValue || '').trim().toUpperCase();
+      if (!ALLOWED_OPENFIGI_ID_TYPES.has(idType) || !/^[A-Z0-9._-]{1,32}$/.test(idValue)) {
+        res.status(400).json({ error: 'Invalid idType or idValue in OpenFIGI mapping job' });
+        return;
+      }
+      sanitizedJobs.push({ idType, idValue });
+    }
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (process.env.OPENFIGI_API_KEY) {
+      headers['X-OPENFIGI-APIKEY'] = process.env.OPENFIGI_API_KEY;
+    }
+
+    const upstream = await fetch('https://api.openfigi.com/v3/mapping', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(sanitizedJobs),
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+
+    if (!upstream.ok) {
+      res.status(502).json({ error: `OpenFIGI upstream error (${upstream.status})` });
+      return;
+    }
+    const payload = await upstream.json();
+    res.json(payload);
+  } catch (err: any) {
+    res.status(502).json({ error: err?.name === 'AbortError' ? 'OpenFIGI upstream timeout' : 'OpenFIGI lookup failed' });
+  }
+});
+
+async function fetchYahooChartQuote(symbol: string): Promise<{
+  symbol: string;
+  price: number;
+  prevClose: number;
+  change: number;
+  changePercent: number;
+  volume: number;
+} | null> {
+  const hosts = ['query1.finance.yahoo.com', 'query2.finance.yahoo.com'];
+  for (const host of hosts) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 5000);
+    try {
+      const url = `https://${host}/v8/finance/chart/${encodeURIComponent(symbol)}?range=1d&interval=1d`;
+      const upstream = await fetch(url, {
+        headers: { 'User-Agent': 'FinTracker/1.0' },
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (!upstream.ok) continue;
+      const data = (await upstream.json()) as any;
+      const result0 = data?.chart?.result?.[0];
+      const meta = result0?.meta;
+      const price = Number(meta?.regularMarketPrice);
+      if (!Number.isFinite(price) || price <= 0) continue;
+      const prevCloseRaw = Number(meta?.previousClose ?? meta?.chartPreviousClose);
+      const hasPrev = Number.isFinite(prevCloseRaw) && prevCloseRaw > 0;
+      const change = hasPrev ? price - prevCloseRaw : 0;
+      const changePercent = hasPrev ? (change / prevCloseRaw) * 100 : 0;
+      const rawVol = Number(meta?.regularMarketVolume ?? result0?.indicators?.quote?.[0]?.volume?.[0] ?? 0);
+      return {
+        symbol: String(meta?.symbol || symbol),
+        price,
+        prevClose: hasPrev ? prevCloseRaw : price,
+        change,
+        changePercent,
+        volume: Number.isFinite(rawVol) && rawVol > 0 ? rawVol : 0,
+      };
+    } catch {
+      clearTimeout(timeout);
+    }
+  }
+  return null;
+}
+
+app.post('/api/market/quote', apiProxyRateLimiter, authMiddleware, async (req: Request, res: Response) => {
+  try {
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const symbolRaw = typeof body.symbol === 'string' ? body.symbol.trim() : '';
+    const queryRaw = typeof body.query === 'string' ? body.query.trim() : '';
+
+    if (symbolRaw) {
+      if (!/^[A-Z0-9^._=-]{1,24}$/i.test(symbolRaw)) {
+        res.status(400).json({ error: 'Invalid ticker symbol format' });
+        return;
+      }
+      const quote = await fetchYahooChartQuote(symbolRaw);
+      if (!quote) {
+        res.status(404).json({ error: `Quote not found for ${symbolRaw}` });
+        return;
+      }
+      res.json(quote);
+      return;
+    }
+
+    if (queryRaw) {
+      if (queryRaw.length > 60) {
+        res.status(400).json({ error: 'Query length exceeds maximum of 60 characters' });
+        return;
+      }
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      const searchUrl = `https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(queryRaw)}&quotesCount=5`;
+      const upstream = await fetch(searchUrl, {
+        headers: { 'User-Agent': 'FinTracker/1.0' },
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (!upstream.ok) {
+        res.status(502).json({ error: 'Market symbol search failed' });
+        return;
+      }
+      const data = (await upstream.json()) as { quotes?: Array<{ symbol?: string; exchange?: string; quoteType?: string }> };
+      const quotes = data?.quotes || [];
+      const nse = quotes.find((q) => q.exchange === 'NSI' || q.symbol?.endsWith('.NS'));
+      const bse = quotes.find((q) => q.exchange === 'BSE' || q.symbol?.endsWith('.BO'));
+      const eq = quotes.find((q) => q.quoteType === 'EQUITY');
+      const resolvedSymbol = nse?.symbol || bse?.symbol || eq?.symbol || null;
+      res.json({ symbol: resolvedSymbol, quotes });
+      return;
+    }
+
+    res.status(400).json({ error: 'Provide either symbol or query' });
+  } catch (err: any) {
+    res.status(502).json({ error: err?.name === 'AbortError' ? 'Market quote upstream timeout' : 'Market quote lookup failed' });
+  }
+});
+
+const INDIA_SUMMARY_UNIVERSE = [
+  'RELIANCE', 'TCS', 'HDFCBANK', 'ICICIBANK', 'INFY', 'BHARTIARTL', 'SBIN', 'LICI', 'ITC', 'HINDUNILVR',
+  'LT', 'BAJFINANCE', 'ADANIENT', 'HCLTECH', 'MARUTI', 'SUNPHARMA', 'ADANIPORTS', 'TITAN', 'KOTAKBANK', 'ONGC',
+  'TATAMOTORS', 'NTPC', 'AXISBANK', 'ULTRACEMCO', 'ASIANPAINT', 'COALINDIA', 'BAJAJFINSV', 'M&M', 'ADANIPOWER', 'JSWSTEEL',
+];
+let cachedIndiaSummary: { payload: any; fetchedAt: number } | null = null;
+
+app.get('/api/market/india-summary', apiProxyRateLimiter, authMiddleware, async (_req: Request, res: Response) => {
+  try {
+    if (cachedIndiaSummary && Date.now() - cachedIndiaSummary.fetchedAt < 20_000) {
+      res.json(cachedIndiaSummary.payload);
+      return;
+    }
+
+    const [nifty, sensex, ...stocks] = await Promise.all([
+      fetchYahooChartQuote('^NSEI'),
+      fetchYahooChartQuote('^BSESN'),
+      ...INDIA_SUMMARY_UNIVERSE.map((s) => fetchYahooChartQuote(`${s}.NS`)),
+    ]);
+
+    const processed = stocks
+      .filter((q): q is NonNullable<typeof q> => q !== null)
+      .map((q) => ({
+        symbol: q.symbol.replace('.NS', ''),
+        name: q.symbol.replace('.NS', ''),
+        currentPrice: q.price,
+        change: q.change,
+        changePercent: q.changePercent,
+        volume: q.volume,
+      }));
+
+    if (!nifty && !sensex && processed.length === 0) {
+      if (cachedIndiaSummary) {
+        res.json(cachedIndiaSummary.payload);
+        return;
+      }
+      res.status(502).json({ error: 'Upstream Indian market summary unavailable' });
+      return;
+    }
+
+    const payload = {
+      indexes: {
+        nifty50: {
+          lastPrice: nifty?.price || 0,
+          dayChange: nifty?.change || 0,
+          dayChangePerc: nifty?.changePercent || 0,
+        },
+        sensex: {
+          lastPrice: sensex?.price || 0,
+          dayChange: sensex?.change || 0,
+          dayChangePerc: sensex?.changePercent || 0,
+        },
+      },
+      topGainers: [...processed].sort((a, b) => b.changePercent - a.changePercent).slice(0, 10),
+      topLosers: [...processed].sort((a, b) => a.changePercent - b.changePercent).slice(0, 10),
+      highVolume: [...processed].sort((a, b) => b.volume - a.volume).slice(0, 10),
+      timestamp: Date.now(),
+    };
+
+    cachedIndiaSummary = { payload, fetchedAt: Date.now() };
+    res.json(payload);
+  } catch {
+    res.status(502).json({ error: 'Failed to load Indian market summary' });
+  }
 });
 
 /**

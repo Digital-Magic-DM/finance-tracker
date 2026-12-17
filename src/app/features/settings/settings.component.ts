@@ -1,8 +1,8 @@
-import { Component, inject, signal, computed, OnInit } from '@angular/core';
+import { Component, DestroyRef, inject, signal, computed, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterLink, ActivatedRoute, Router } from '@angular/router';
 import { FormsModule } from '@angular/forms';
-import { toSignal } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { updateProfile } from '@angular/fire/auth';
 
 import { AuthService } from '../../services/auth.service';
@@ -31,7 +31,10 @@ import { McpAuthService } from '../../services/mcp-auth.service';
 import { SipService } from '../../services/sip.service';
 import { SectionVisibilityService } from '../../services/section-visibility.service';
 import { AppSectionId } from '../../shared/utils/section-visibility.util';
+import { parseLocalDateBoundaryMs, toLocalDateKey } from '../../shared/utils/date.util';
+import { getAssetInrCost, getAssetInrValue, getEffectiveAssetPrice } from '../../shared/utils/portfolio-summary.util';
 import { environment } from '../../../environments/environment';
+import { VERSION } from '../../../environments/version';
 
 export type SettingsSubPage = 'basic' | 'reports' | 'pin' | 'devices' | 'mcp';
 export type ReportCategory = 'all' | 'portfolio' | 'stocks' | 'mf' | 'fixed_income' | 'transactions';
@@ -70,9 +73,10 @@ export class SettingsComponent implements OnInit {
     sipService = inject(SipService);
     private route = inject(ActivatedRoute);
     private router = inject(Router);
+    private destroyRef = inject(DestroyRef);
 
     // Sub-page navigation
-    readonly appVersion = (environment as any).appVersion || '1.0.0';
+    readonly appVersion = (environment as any).appVersion || VERSION;
     activeSubPage = signal<SettingsSubPage>('basic');
     reportCategory = signal<ReportCategory>('all');
 
@@ -126,7 +130,7 @@ export class SettingsComponent implements OnInit {
         this.setDatePreset('this_month');
 
         // Read initial tab from query param if provided
-        this.route.queryParamMap.subscribe((params) => {
+        this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((params) => {
             const tab = params.get('tab') as SettingsSubPage | null;
             if (tab && ['basic', 'reports', 'pin', 'devices', 'mcp'].includes(tab)) {
                 this.activeSubPage.set(tab);
@@ -137,10 +141,10 @@ export class SettingsComponent implements OnInit {
             }
             const from = params.get('from');
             const to = params.get('to');
-            if (from || to) {
+            if (from !== null || to !== null) {
                 this.datePreset.set('custom');
-                if (from) this.fromDate.set(from);
-                if (to) this.toDate.set(to);
+                this.fromDate.set(from || '');
+                this.toDate.set(to || '');
             }
         });
 
@@ -519,6 +523,7 @@ export class SettingsComponent implements OnInit {
     }
 
     async handleRemovePin() {
+        if (this.isSubmittingPin()) return;
         this.removePinError.set('');
         const cur = this.removePinInput().trim();
         if (!cur) {
@@ -526,16 +531,21 @@ export class SettingsComponent implements OnInit {
             return;
         }
 
-        const res = await this.pinSecurity.removePin(cur);
-        if (res.success) {
-            await this.biometricService.disableBiometrics();
-            this.removePinInput.set('');
-            this.showRemovePinModal.set(false);
-            this.removePinError.set('');
-            this.snackbar.show('PIN reset. Security PIN is mandatory — please set up a new PIN.', 'info');
-            this.router.navigate(['/setup-pin']);
-        } else {
-            this.removePinError.set(res.message);
+        this.isSubmittingPin.set(true);
+        try {
+            const res = await this.pinSecurity.removePin(cur);
+            if (res.success) {
+                await this.biometricService.disableBiometrics();
+                this.removePinInput.set('');
+                this.showRemovePinModal.set(false);
+                this.removePinError.set('');
+                this.snackbar.show('PIN reset. Security PIN is mandatory — please set up a new PIN.', 'info');
+                this.router.navigate(['/setup-pin']);
+            } else {
+                this.removePinError.set(res.message);
+            }
+        } finally {
+            this.isSubmittingPin.set(false);
         }
     }
 
@@ -576,13 +586,12 @@ export class SettingsComponent implements OnInit {
         for (const a of asts) {
             const isUS = a.type === AssetType.USStock || a.currency === 'USD' || this.priceService.isUSAsset(a);
             const fx = isUS ? usdRate : 1;
-            const isCashLike = a.type === AssetType.Cash || a.type === AssetType.SavingsAccount;
-            const qty = isCashLike ? 1 : (a.quantity != null ? a.quantity : 1);
-            const rawCp = a.currentPrice != null ? a.currentPrice : (a.buyPrice || 0);
+            const qty = Number(a.quantity) || 0;
+            const rawCp = getEffectiveAssetPrice(a);
             const rawBp = a.buyPrice || 0;
 
-            const currentValINR = qty * rawCp * fx;
-            const investedValINR = qty * rawBp * fx;
+            const currentValINR = getAssetInrValue(a, fx);
+            const investedValINR = getAssetInrCost(a, fx);
 
             totalVal += currentValINR;
             totalInv += investedValINR;
@@ -659,13 +668,16 @@ export class SettingsComponent implements OnInit {
 
     // 2. Stocks Report
     stocksReport = computed(() => {
-        const asts = this.assets().filter(a => a.type === AssetType.Stock || a.type === AssetType.USStock);
+        const asts = this.assets().filter(
+            a => a.type === AssetType.Stock || a.type === AssetType.USStock || a.type === AssetType.ETF
+        );
         const filter = this.stockFilter();
         const usdRate = this.gfService.usdToInrRate();
 
         const filtered = asts.filter(a => {
-            if (filter === 'india') return a.type === AssetType.Stock;
-            if (filter === 'us') return a.type === AssetType.USStock;
+            const isUS = a.type === AssetType.USStock || a.currency === 'USD' || this.priceService.isUSAsset(a);
+            if (filter === 'india') return !isUS;
+            if (filter === 'us') return isUS;
             return true;
         });
 
@@ -677,7 +689,7 @@ export class SettingsComponent implements OnInit {
             const fx = isUS ? usdRate : 1;
             const qty = a.quantity || 0;
             const buyPrice = a.buyPrice || 0;
-            const curPrice = a.currentPrice != null ? a.currentPrice : buyPrice;
+            const curPrice = getEffectiveAssetPrice(a);
             const investedNative = qty * buyPrice;
             const valueNative = qty * curPrice;
             const plNative = valueNative - investedNative;
@@ -731,7 +743,7 @@ export class SettingsComponent implements OnInit {
         const rows = asts.map(a => {
             const units = a.quantity || 0;
             const buyNav = a.buyPrice || 0;
-            const curNav = a.currentPrice != null ? a.currentPrice : buyNav;
+            const curNav = getEffectiveAssetPrice(a);
             const invested = units * buyNav;
             const value = units * curNav;
             const pl = value - invested;
@@ -781,8 +793,9 @@ export class SettingsComponent implements OnInit {
         let rateCount = 0;
 
         const rows = filtered.map(a => {
-            const principal = (a.quantity || 1) * (a.buyPrice || 0);
-            const curVal = (a.quantity || 1) * (a.currentPrice || a.buyPrice || 0);
+            const qty = a.quantity ?? 1;
+            const principal = qty * (a.buyPrice || 0);
+            const curVal = qty * getEffectiveAssetPrice(a);
             totalVal += curVal;
             totalPrincipal += principal;
 
@@ -821,12 +834,16 @@ export class SettingsComponent implements OnInit {
         const to = this.toDate();
 
         if (from) {
-            const fromMs = new Date(from).setHours(0, 0, 0, 0);
-            list = list.filter(t => this.toValidDate(t.date).getTime() >= fromMs);
+            const fromMs = parseLocalDateBoundaryMs(from, false);
+            if (fromMs !== null) {
+                list = list.filter(t => this.toValidDate(t.date).getTime() >= fromMs);
+            }
         }
         if (to) {
-            const toMs = new Date(to).setHours(23, 59, 59, 999);
-            list = list.filter(t => this.toValidDate(t.date).getTime() <= toMs);
+            const toMs = parseLocalDateBoundaryMs(to, true);
+            if (toMs !== null) {
+                list = list.filter(t => this.toValidDate(t.date).getTime() <= toMs);
+            }
         }
 
         const typeFilter = this.txTypeFilter();
@@ -1199,10 +1216,12 @@ export class SettingsComponent implements OnInit {
                 s.amount,
                 s.status,
                 s.nextExecutionDate || '',
-                s.stepUp?.enabled ? `${s.stepUp.value}%` : 'None'
+                s.stepUp?.enabled
+                    ? (s.stepUp.type === 'fixed' ? `₹${s.stepUp.value}` : `${s.stepUp.value}%`)
+                    : 'None'
             ]);
         });
-        this.downloadFile(rows.map(r => r.join(',')).join('\n'), `sips_export_${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv');
+        this.downloadFile(rows.map(r => r.join(',')).join('\n'), `sips_export_${toLocalDateKey()}.csv`, 'text/csv');
     }
 
     printReport() {

@@ -69,9 +69,16 @@ export class EmiService {
     for (const l of list) {
       const schedule = this.generateAmortizationSchedule(l);
       const originalTotalInterest = schedule.reduce((sum, s) => sum + s.interest, 0);
-      const interestPaid = schedule.filter((s) => s.isPaid).reduce((sum, s) => sum + s.interest, 0);
-      const principalPaid = schedule.filter((s) => s.isPaid).reduce((sum, s) => sum + s.principal, 0);
-      const outstanding = Math.max(0, l.principalAmount - principalPaid);
+      const paidRows = schedule.filter((s) => s.isPaid);
+      const interestPaid = paidRows.reduce((sum, s) => sum + s.interest, 0);
+      const month0Prepay = (l.prepayments || [])
+        .filter((p) => this.resolvePrepaymentMonth(l, p) === 0)
+        .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+      const outstanding =
+        paidRows.length > 0
+          ? paidRows[paidRows.length - 1].endingBalance
+          : Math.max(0, l.principalAmount - month0Prepay);
+      const principalPaid = Math.max(0, l.principalAmount - outstanding);
 
       totalOriginalPrincipal += l.principalAmount;
       totalInterestPayable += originalTotalInterest;
@@ -418,26 +425,84 @@ export class EmiService {
     return Math.round(emi * 100) / 100;
   }
 
+  private resolvePrepaymentMonth(loan: Loan, prepayment: EmiPrepayment): number {
+    if (
+      typeof prepayment.appliedAfterMonth === 'number' &&
+      Number.isFinite(prepayment.appliedAfterMonth)
+    ) {
+      return Math.max(0, Math.min(loan.tenureMonths, Math.floor(prepayment.appliedAfterMonth)));
+    }
+    if (prepayment.date && loan.startDate) {
+      const prepDate = new Date(prepayment.date);
+      const start = new Date(loan.startDate);
+      if (!isNaN(prepDate.getTime()) && !isNaN(start.getTime())) {
+        const diff =
+          (prepDate.getFullYear() - start.getFullYear()) * 12 +
+          (prepDate.getMonth() - start.getMonth()) +
+          (prepDate.getDate() >= (loan.dueDay || 5) ? 1 : 0);
+        return Math.max(0, Math.min(loan.paidEmis || 0, diff));
+      }
+    }
+    return Math.max(0, Math.min(loan.tenureMonths, loan.paidEmis || 0));
+  }
+
+  private getCurrentLoanOutstanding(loan: Loan, schedule?: AmortizationScheduleEntry[]): number {
+    const sched = schedule ?? this.generateAmortizationSchedule(loan);
+    const paidRows = sched.filter((s) => s.isPaid);
+    if (paidRows.length > 0) {
+      return paidRows[paidRows.length - 1].endingBalance;
+    }
+    const month0Prepay = (loan.prepayments || [])
+      .filter((p) => this.resolvePrepaymentMonth(loan, p) === 0)
+      .reduce((sum, p) => sum + (Number(p.amount) || 0), 0);
+    return Math.max(0, loan.principalAmount - month0Prepay);
+  }
+
   // ── Amortization Schedule Generation ──
   generateAmortizationSchedule(loan: Loan): AmortizationScheduleEntry[] {
     const schedule: AmortizationScheduleEntry[] = [];
-    let balance = loan.principalAmount;
     const monthlyRate = loan.interestRate > 0 ? loan.interestRate / (12 * 100) : 0;
-    const emi = loan.emiAmount;
+    const prepayments = loan.prepayments || [];
 
+    const prepayByMonth = new Map<number, number>();
+    let firstReduceEmiMonth = Infinity;
+    let reduceEmiHistoricalEmi: number | null = null;
+
+    for (const prep of prepayments) {
+      const m = this.resolvePrepaymentMonth(loan, prep);
+      prepayByMonth.set(m, (prepayByMonth.get(m) || 0) + (Number(prep.amount) || 0));
+      if (prep.type === 'reduce_emi' && m < firstReduceEmiMonth) {
+        firstReduceEmiMonth = m;
+        reduceEmiHistoricalEmi =
+          prep.previousEmi && prep.previousEmi > 0
+            ? prep.previousEmi
+            : this.calculateEmi(loan.principalAmount, loan.interestRate, loan.tenureMonths);
+      }
+    }
+
+    let balance = Math.max(0, loan.principalAmount - (prepayByMonth.get(0) || 0));
     const startDate = loan.startDate ? new Date(loan.startDate) : new Date();
 
     for (let i = 1; i <= loan.tenureMonths; i++) {
       if (balance <= 0) break;
 
+      const emiForMonth =
+        reduceEmiHistoricalEmi !== null && i <= firstReduceEmiMonth
+          ? reduceEmiHistoricalEmi
+          : loan.emiAmount;
+
       const interest = monthlyRate > 0 ? Math.round(balance * monthlyRate * 100) / 100 : 0;
-      let principal = Math.round((emi - interest) * 100) / 100;
+      let principal = Math.round(Math.max(0, emiForMonth - interest) * 100) / 100;
 
       if (principal > balance || i === loan.tenureMonths) {
         principal = balance;
       }
 
-      const endingBalance = Math.max(0, Math.round((balance - principal) * 100) / 100);
+      const monthPrepay = prepayByMonth.get(i) || 0;
+      const endingBalance = Math.max(
+        0,
+        Math.round((balance - principal - monthPrepay) * 100) / 100
+      );
 
       const entryDate = new Date(startDate.getFullYear(), startDate.getMonth() + (i - 1), loan.dueDay || 5);
       const dateStr = entryDate.toLocaleDateString('en-IN', {
@@ -473,33 +538,40 @@ export class EmiService {
     interestSaved: number;
     monthsSaved: number;
   } {
+    const remainingTenure = Math.max(1, loan.tenureMonths - loan.paidEmis);
     if (extraAmount <= 0) {
       return {
         newEmi: loan.emiAmount,
-        newTenureMonths: loan.tenureMonths - loan.paidEmis,
+        newTenureMonths: remainingTenure,
         interestSaved: 0,
         monthsSaved: 0,
       };
     }
 
     const currentSchedule = this.generateAmortizationSchedule(loan);
-    const paidSchedule = currentSchedule.filter((s) => s.isPaid);
-    const currentOutstanding =
-      paidSchedule.length > 0 ? paidSchedule[paidSchedule.length - 1].endingBalance : loan.principalAmount;
-
+    const currentOutstanding = this.getCurrentLoanOutstanding(loan, currentSchedule);
     const remainingOldInterest = currentSchedule.filter((s) => !s.isPaid).reduce((s, c) => s + c.interest, 0);
 
     const effectivePrincipal = Math.max(0, currentOutstanding - extraAmount);
-    const remainingTenure = Math.max(1, loan.tenureMonths - loan.paidEmis);
-    const monthlyRate = loan.interestRate / (12 * 100);
+    const monthlyRate = loan.interestRate > 0 ? loan.interestRate / (12 * 100) : 0;
+
+    if (effectivePrincipal <= 0) {
+      return {
+        newEmi: 0,
+        newTenureMonths: 0,
+        interestSaved: Math.max(0, Math.round(remainingOldInterest)),
+        monthsSaved: remainingTenure,
+      };
+    }
 
     if (option === 'reduce_emi') {
       const newEmi = this.calculateEmi(effectivePrincipal, loan.interestRate, remainingTenure);
       let newTotalInterest = 0;
       let bal = effectivePrincipal;
       for (let i = 0; i < remainingTenure; i++) {
+        if (bal <= 0) break;
         const int = bal * monthlyRate;
-        const princ = Math.min(bal, newEmi - int);
+        const princ = Math.min(bal, Math.max(0, newEmi - int));
         newTotalInterest += int;
         bal = Math.max(0, bal - princ);
       }
@@ -510,13 +582,23 @@ export class EmiService {
         monthsSaved: 0,
       };
     } else {
-      // Reduce tenure: keep same EMI
+      // Reduce tenure: keep same EMI, guarding against negative amortization
       let bal = effectivePrincipal;
       let newMonths = 0;
       let newTotalInterest = 0;
-      while (bal > 0 && newMonths < remainingTenure * 2) {
-        newMonths++;
+      const maxGuard = remainingTenure * 2;
+      while (bal > 0.01 && newMonths < maxGuard) {
         const int = bal * monthlyRate;
+        if (loan.emiAmount <= int) {
+          // EMI does not cover monthly interest (negative amortization); cannot compute finite payoff
+          return {
+            newEmi: loan.emiAmount,
+            newTenureMonths: remainingTenure,
+            interestSaved: 0,
+            monthsSaved: 0,
+          };
+        }
+        newMonths++;
         const princ = Math.min(bal, loan.emiAmount - int);
         newTotalInterest += int;
         bal = Math.max(0, bal - princ);
@@ -529,6 +611,59 @@ export class EmiService {
         monthsSaved: Math.max(0, remainingTenure - newMonths),
       };
     }
+  }
+
+  /** Simulates adding a recurring extra monthly payment toward principal alongside regular EMI. */
+  simulateExtraMonthlyPayment(
+    loan: Loan,
+    extraPerMonth: number
+  ): {
+    newEmi: number;
+    newTenureMonths: number;
+    interestSaved: number;
+    monthsSaved: number;
+  } {
+    const remainingTenure = Math.max(1, loan.tenureMonths - loan.paidEmis);
+    if (extraPerMonth <= 0) {
+      return {
+        newEmi: loan.emiAmount,
+        newTenureMonths: remainingTenure,
+        interestSaved: 0,
+        monthsSaved: 0,
+      };
+    }
+
+    const currentSchedule = this.generateAmortizationSchedule(loan);
+    let bal = this.getCurrentLoanOutstanding(loan, currentSchedule);
+    const remainingOldInterest = currentSchedule.filter((s) => !s.isPaid).reduce((s, c) => s + c.interest, 0);
+    const monthlyRate = loan.interestRate > 0 ? loan.interestRate / (12 * 100) : 0;
+    const boostedPayment = loan.emiAmount + extraPerMonth;
+
+    let newMonths = 0;
+    let newTotalInterest = 0;
+    const maxGuard = remainingTenure * 2;
+    while (bal > 0.01 && newMonths < maxGuard) {
+      const int = bal * monthlyRate;
+      if (boostedPayment <= int) {
+        return {
+          newEmi: boostedPayment,
+          newTenureMonths: remainingTenure,
+          interestSaved: 0,
+          monthsSaved: 0,
+        };
+      }
+      newMonths++;
+      const princ = Math.min(bal, boostedPayment - int);
+      newTotalInterest += int;
+      bal = Math.max(0, bal - princ);
+    }
+
+    return {
+      newEmi: boostedPayment,
+      newTenureMonths: newMonths,
+      interestSaved: Math.max(0, Math.round(remainingOldInterest - newTotalInterest)),
+      monthsSaved: Math.max(0, remainingTenure - newMonths),
+    };
   }
 
   // ── CRUD Operations ──
@@ -635,14 +770,16 @@ export class EmiService {
     const loan = this.loans().find((l) => l.id === id);
     if (!loan) return;
 
+    const currentPrepayments = loan.prepayments || [];
+    const sim = this.simulatePrepayment(loan, prepayment.amount, prepayment.type);
     const prepayId = 'prep_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
     const record: EmiPrepayment = {
       ...prepayment,
       id: prepayId,
+      appliedAfterMonth: prepayment.appliedAfterMonth ?? loan.paidEmis,
+      previousEmi: prepayment.previousEmi ?? loan.emiAmount,
+      newEmi: prepayment.type === 'reduce_emi' ? sim.newEmi : loan.emiAmount,
     };
-
-    const currentPrepayments = loan.prepayments || [];
-    const sim = this.simulatePrepayment(loan, prepayment.amount, prepayment.type);
 
     const updates: Partial<Loan> = {
       prepayments: [...currentPrepayments, record],

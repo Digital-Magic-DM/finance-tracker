@@ -7,6 +7,10 @@ import { AssetService } from './asset.service';
 import { SipService } from './sip.service';
 import { PinSecurityService } from './pin-security.service';
 import { SnackbarService } from './snackbar.service';
+import { GoogleFinanceService } from './google-finance.service';
+import { PriceService } from './price.service';
+import { getAssetInrValue } from '../shared/utils/portfolio-summary.util';
+import { parseDateSafe, toLocalDateKey } from '../shared/utils/date.util';
 import {
   Goal,
   GoalSummaryMetrics,
@@ -17,7 +21,6 @@ import { Asset } from '../models/finance.models';
 import { Sip } from '../models/sip.models';
 
 const STORAGE_KEY = 'fintracker_goals_v1';
-const USD_TO_INR = 87.5;
 
 @Injectable({
   providedIn: 'root',
@@ -29,6 +32,8 @@ export class GoalService {
   private sipService = inject(SipService);
   private pinSecurity = inject(PinSecurityService, { optional: true });
   private snackbar = inject(SnackbarService);
+  private googleFinance = inject(GoogleFinanceService);
+  private priceService = inject(PriceService);
   private currentUser = this.auth ? toSignal(user(this.auth)) : signal(null);
 
   readonly goals = signal<Goal[]>([]);
@@ -61,10 +66,10 @@ export class GoalService {
     return goalsList.map((g) => {
       // 1. Assets mapped to this goal
       const mappedAssets = assetsList.filter((a) => a.goalId === g.id);
+      const usdRate = this.googleFinance.usdToInrRate();
       const mappedAssetsValue = mappedAssets.reduce((sum, a) => {
-        const price = a.currentPrice && a.currentPrice > 0 ? a.currentPrice : (a.buyPrice || 0);
-        const rate = a.currency === 'USD' ? USD_TO_INR : 1;
-        return sum + (a.quantity || 0) * price * rate;
+        const fx = this.priceService.isUSAsset(a) ? usdRate : 1;
+        return sum + getAssetInrValue(a, fx);
       }, 0);
 
       // 2. SIPs mapped to this goal
@@ -85,10 +90,11 @@ export class GoalService {
       const remainingAmount = Math.max(0, target - currentAmount);
 
       // 5. Timeline & Required Monthly Savings
-      const targetD = new Date(g.targetDate);
-      const diffMonths =
-        (targetD.getFullYear() - today.getFullYear()) * 12 +
-        (targetD.getMonth() - today.getMonth());
+      const targetD = parseDateSafe(g.targetDate);
+      const diffMonths = targetD
+        ? (targetD.getFullYear() - today.getFullYear()) * 12 +
+          (targetD.getMonth() - today.getMonth())
+        : 1;
       const monthsRemaining = Math.max(1, diffMonths);
 
       const requiredMonthlySavings =
@@ -197,7 +203,7 @@ export class GoalService {
 
   private createStarterGoal(): Goal {
     const today = new Date();
-    const targetDate = new Date(today.getFullYear() + 10, 11, 31).toISOString().split('T')[0];
+    const targetDate = toLocalDateKey(new Date(today.getFullYear() + 10, 11, 31));
     return {
       id: `goal_${Date.now()}_starter`,
       name: 'Financial Freedom & Wealth',

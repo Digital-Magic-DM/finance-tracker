@@ -54,7 +54,7 @@ export class GoogleFinanceService {
                 return Number(saved);
             }
         } catch {}
-        return 87.5;
+        return 85.0;
     }
 
     /**

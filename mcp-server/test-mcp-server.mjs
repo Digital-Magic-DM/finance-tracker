@@ -1,5 +1,9 @@
 import { spawn } from 'child_process';
+import { dirname } from 'path';
+import { fileURLToPath } from 'url';
 import { createFinTrackerMcpServer } from './dist/server.js';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
 import { resolveUserId, assertValidDocId } from './dist/tools.js';
 
 const PORT = 3199;
@@ -117,7 +121,7 @@ try {
 console.log('\n--- Test Group 3: Remote HTTP/SSE Server & Auth Gateways ---');
 
 const serverProcess = spawn('node', ['dist/index.js'], {
-  cwd: process.cwd(),
+  cwd: __dirname,
   env: {
     ...process.env,
     PORT: String(PORT),
@@ -271,6 +275,65 @@ try {
   } catch (idErr) {
     assert(idErr.message.includes('Invalid'), 'Path traversal document ID is rejected');
   }
+
+  console.log('\n--- Test Group 5: Authenticated Proxy Endpoints & SSRF/Input Validation ---');
+
+  const resFigiNoAuth = await fetch(`http://localhost:${PORT}/api/openfigi/mapping`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify([{ idType: 'ID_ISIN', idValue: 'IN0020230085' }]),
+  });
+  assert(resFigiNoAuth.status === 401, 'POST /api/openfigi/mapping without auth returns 401');
+
+  const resQuoteNoAuth = await fetch(`http://localhost:${PORT}/api/market/quote`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ symbol: 'RELIANCE.NS' }),
+  });
+  assert(resQuoteNoAuth.status === 401, 'POST /api/market/quote without auth returns 401');
+
+  const resSummaryNoAuth = await fetch(`http://localhost:${PORT}/api/market/india-summary`);
+  assert(resSummaryNoAuth.status === 401, 'GET /api/market/india-summary without auth returns 401');
+
+  const resFigiBadType = await fetch(`http://localhost:${PORT}/api/openfigi/mapping`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${AUTH_TOKEN}`,
+    },
+    body: JSON.stringify([{ idType: 'URL', idValue: 'TEST123' }]),
+  });
+  assert(resFigiBadType.status === 400, 'Authenticated POST /api/openfigi/mapping rejects unsupported idType with 400');
+
+  const resFigiBadVal = await fetch(`http://localhost:${PORT}/api/openfigi/mapping`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${AUTH_TOKEN}`,
+    },
+    body: JSON.stringify([{ idType: 'ID_ISIN', idValue: 'http://169.254.169.254' }]),
+  });
+  assert(resFigiBadVal.status === 400, 'Authenticated POST /api/openfigi/mapping rejects invalid idValue characters with 400');
+
+  const resQuoteBadSym = await fetch(`http://localhost:${PORT}/api/market/quote`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${AUTH_TOKEN}`,
+    },
+    body: JSON.stringify({ symbol: '../etc/passwd' }),
+  });
+  assert(resQuoteBadSym.status === 400, 'Authenticated POST /api/market/quote rejects invalid ticker characters with 400');
+
+  const resQuoteEmpty = await fetch(`http://localhost:${PORT}/api/market/quote`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${AUTH_TOKEN}`,
+    },
+    body: JSON.stringify({}),
+  });
+  assert(resQuoteEmpty.status === 400, 'Authenticated POST /api/market/quote rejects empty payload with 400');
 
 } finally {
   serverProcess.kill('SIGTERM');

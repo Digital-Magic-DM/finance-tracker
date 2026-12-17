@@ -104,6 +104,16 @@ export class AuthService {
         return this.auth.currentUser;
     }
 
+    async getIdToken(): Promise<string | null> {
+        const user = this.auth.currentUser;
+        if (!user) return null;
+        try {
+            return await user.getIdToken();
+        } catch {
+            return null;
+        }
+    }
+
     getLoginProvider(): 'google' | 'password' | 'other' {
         const user = this.auth.currentUser;
         if (!user || !user.providerData || user.providerData.length === 0) return 'other';

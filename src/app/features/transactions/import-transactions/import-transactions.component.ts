@@ -19,7 +19,7 @@ export class ImportTransactionsComponent {
     closed = output<void>();
     imported = output<number>();
 
-    step = signal<'upload' | 'preview' | 'done'>('upload');
+    step = signal<'upload' | 'preview'>('upload');
     rows = signal<ParsedTransactionRow[]>([]);
     importing = signal(false);
     importedCount = signal(0);
@@ -50,7 +50,10 @@ export class ImportTransactionsComponent {
     onFileSelected(e: Event) {
         const input = e.target as HTMLInputElement;
         const file = input.files?.[0];
-        if (file) this.processFile(file);
+        if (file) {
+            void this.processFile(file);
+        }
+        input.value = '';
     }
 
     private async processFile(file: File) {
@@ -106,7 +109,6 @@ export class ImportTransactionsComponent {
             const { created } = await this.importService.importTransactions(this.rows());
             this.ngZone.run(() => {
                 this.importedCount.set(created);
-                this.step.set('done');
                 this.importing.set(false);
                 this.cdr.markForCheck();
                 this.imported.emit(created);

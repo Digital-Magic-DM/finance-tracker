@@ -7,9 +7,12 @@ import {
 } from './section-visibility.util.ts';
 
 describe('section-visibility.util', () => {
-  it('enables all sections by default', () => {
+  it('enables core sections by default and keeps optional market watch off until enabled', () => {
     const map = createDefaultVisibilityMap();
-    assert.equal(Object.values(map).every(Boolean), true);
+    assert.equal(map.market, false);
+    assert.equal(map.dashboard, true);
+    assert.equal(map.assets, true);
+    assert.equal(map.settings, true);
   });
 
   it('keeps locked sections (dashboard, settings) always true during normalization', () => {

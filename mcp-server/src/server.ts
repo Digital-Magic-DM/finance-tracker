@@ -639,12 +639,13 @@ export function createFinTrackerMcpServer(sessionUid?: string): McpServer {
       uid: z.string().optional().describe('Firebase user ID'),
       sipId: z.string().describe('Firestore ID of the SIP'),
       amount: z.number().positive().optional().describe('Installment amount in INR (defaults to scheduled SIP amount)'),
+      navOrPrice: z.number().positive().optional().describe('Optional NAV or unit price (uses live AMFI NAV when omitted)'),
       notes: z.string().optional().describe('Optional execution notes or reference ID'),
     },
-    async ({ uid, sipId, amount, notes }) => {
+    async ({ uid, sipId, amount, navOrPrice, notes }) => {
       try {
         const resolvedUid = resolveUserId(uid, sessionUid);
-        const result = await recordSipExecution(resolvedUid, sipId, amount, notes);
+        const result = await recordSipExecution(resolvedUid, sipId, amount, notes, navOrPrice);
         return {
           content: [
             {

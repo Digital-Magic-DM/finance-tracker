@@ -2,6 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Asset } from '../../models/finance.models';
 import {
+  computeEmergencyRunwayMonths,
+  computeLiquidAssetsInr,
+  computeMonthlyLivingExpense,
   computePortfolioSummary,
   getAssetInrCost,
   getAssetInrDayGain,
@@ -115,5 +118,24 @@ describe('portfolio-summary.util', () => {
     assert.equal(isNonMarketAssetType(fd), true);
     assert.equal(hasAssetDayChange(fd), false);
     assert.equal(getAssetInrDayGain(fd, 1), 0);
+  });
+
+  it('computes unified emergency runway excluding Buy investments and respecting FX', () => {
+    const assets = [
+      makeAsset({ id: 'a1', name: 'Bank', type: 'SavingsAccount' as Asset['type'], currentPrice: 90000, buyPrice: 90000 }),
+      makeAsset({ id: 'a2', name: 'Liquid MF', type: 'MutualFund' as Asset['type'], currentPrice: 30000, buyPrice: 28000 }),
+      makeAsset({ id: 'a3', name: 'Equity MF', type: 'MutualFund' as Asset['type'], currentPrice: 50000, buyPrice: 40000 }),
+    ];
+    const txs: any[] = [
+      { id: 't1', type: 'Expense', amount: 25000, date: '2026-10-05', description: 'Rent', category: 'Housing' },
+      { id: 't2', type: 'Buy', amount: 40000, date: '2026-10-10', description: 'SIP', category: 'Investment' },
+      { id: 't3', type: 'Expense', amount: 35000, date: '2026-11-05', description: 'Living', category: 'Other' },
+    ];
+    const liquid = computeLiquidAssetsInr(assets);
+    assert.equal(liquid, 120000);
+    const burn = computeMonthlyLivingExpense(txs);
+    assert.equal(burn, 30000); // Buy transaction excluded!
+    assert.equal(computeEmergencyRunwayMonths(liquid, burn), 4.0);
+    assert.equal(computeEmergencyRunwayMonths(liquid, 0), 0);
   });
 });

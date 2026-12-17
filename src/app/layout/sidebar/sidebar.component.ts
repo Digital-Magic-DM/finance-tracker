@@ -38,12 +38,11 @@ export class SidebarComponent {
     readonly isLocalhost =
         typeof window !== 'undefined' &&
         (window.location.hostname === 'localhost' ||
-            window.location.hostname === '127.0.0.1' ||
-            window.location.hostname.startsWith('192.168.'));
+            window.location.hostname === '127.0.0.1');
 
     readonly navItems = computed<readonly NavItem[]>(() => {
         const vis = this.sectionVisibility.visibility();
-        return this.sectionVisibility.sections
+        const items: NavItem[] = this.sectionVisibility.sections
             .filter((s) => vis[s.id] !== false)
             .map((s) => ({
                 id: s.id,
@@ -51,6 +50,16 @@ export class SidebarComponent {
                 icon: s.icon,
                 route: s.route,
             }));
+        if (this.isLocalhost) {
+            items.push({
+                id: 'settings',
+                label: 'CAS Parser Test',
+                icon: 'science',
+                route: '/dev/cas-parser',
+                isDev: true,
+            });
+        }
+        return items;
     });
 
     async signOut() {

@@ -95,9 +95,26 @@ export class SipReconciliationService {
       return this.fuzzyNameMatch(sip.name, h.schemeName);
     });
 
-    if (!matchingHolding) {
+    if (!matchingHolding || matchingHolding.units <= 0) {
       return { updatedInstallments: installments, unitsAllotted: 0, confirmedCount: 0 };
     }
+
+    const impliedNav =
+      matchingHolding.nav && matchingHolding.nav > 0
+        ? matchingHolding.nav
+        : matchingHolding.marketValue > 0 && matchingHolding.units > 0
+          ? matchingHolding.marketValue / matchingHolding.units
+          : 0;
+
+    if (impliedNav <= 0) {
+      return { updatedInstallments: installments, unitsAllotted: 0, confirmedCount: 0 };
+    }
+
+    const alreadyConfirmedUnits = installments
+      .filter((inst) => inst.allotmentStatus === 'Confirmed')
+      .reduce((sum, inst) => sum + (inst.units || 0), 0);
+    const remainingCasUnits = Math.max(0, matchingHolding.units - alreadyConfirmedUnits);
+    let totalConfirmedAmount = 0;
 
     // Check installments awaiting allotment confirmation
     for (let i = 0; i < installments.length; i++) {
@@ -106,8 +123,12 @@ export class SipReconciliationService {
         // If execution date has passed
         const todayStr = this.calendar.formatDate(new Date());
         if (inst.executionDate <= todayStr) {
-          const nav = matchingHolding.nav || (inst.amount / (matchingHolding.units || 1));
+          const nav = impliedNav;
           const units = Math.round((inst.amount / nav) * 1000) / 1000;
+
+          if (units <= 0 || totalAllottedUnits + units > remainingCasUnits + 0.05) {
+            continue;
+          }
 
           installments[i] = {
             ...inst,
@@ -116,7 +137,7 @@ export class SipReconciliationService {
             reconciliationStatus: 'Matched',
             confirmationSource: 'CAS_STATEMENT',
             allotmentDate: matchingHolding.navDate || inst.executionDate,
-            nav: Math.round(nav * 1000) / 1000,
+            nav: Math.round(nav * 10000) / 10000,
             units,
             status: 'Executed',
             executedAt: new Date().toISOString(),
@@ -125,11 +146,19 @@ export class SipReconciliationService {
 
           confirmedCount++;
           totalAllottedUnits += units;
-
-          // Update actual portfolio holdings ONLY after confirmed allotment
-          await this.syncConfirmedHoldingToPortfolio(sip, inst.amount, units, nav);
+          totalConfirmedAmount += inst.amount;
         }
       }
+    }
+
+    if (confirmedCount > 0) {
+      await this.syncConfirmedHoldingToPortfolio(
+        sip,
+        totalConfirmedAmount,
+        Math.round(totalAllottedUnits * 1000) / 1000,
+        impliedNav,
+        matchingHolding.units
+      );
     }
 
     return {
@@ -227,7 +256,8 @@ export class SipReconciliationService {
     sip: Sip,
     amountInvested: number,
     allottedUnits: number,
-    confirmedNav: number
+    confirmedNav: number,
+    casFolioTotalUnits?: number
   ): Promise<void> {
     try {
       const userAssets = await this.assetService.getAssetsSnapshot();
@@ -241,24 +271,37 @@ export class SipReconciliationService {
       });
 
       if (existingAsset && existingAsset.id) {
-        // Update holding using weighted average buy price
         const currentQty = existingAsset.quantity || 0;
+        if (casFolioTotalUnits && casFolioTotalUnits > 0 && currentQty >= casFolioTotalUnits - 0.01) {
+          await this.assetService.updateAsset(existingAsset.id, {
+            currentPrice: confirmedNav,
+            lastUpdatedDate: todayStr,
+            navDate: todayStr,
+          });
+          console.log(`[SipReconciliation] Portfolio holding for ${sip.name} already reflects CAS units (${currentQty}); refreshed NAV.`);
+          return;
+        }
+        // Update holding using weighted average buy price
         const currentAvgPrice = existingAsset.buyPrice || confirmedNav;
         const currentTotalInvested = currentQty * currentAvgPrice;
 
-        const newQty = currentQty + allottedUnits;
-        const newTotalInvested = currentTotalInvested + amountInvested;
-        const weightedAvgBuyPrice = newQty > 0 ? Math.round((newTotalInvested / newQty) * 100) / 100 : confirmedNav;
+        const targetUnits = casFolioTotalUnits && casFolioTotalUnits > 0
+          ? Math.min(casFolioTotalUnits, currentQty + allottedUnits)
+          : currentQty + allottedUnits;
+        const addedUnits = Math.max(0, targetUnits - currentQty);
+        const addedRatio = allottedUnits > 0 ? addedUnits / allottedUnits : 0;
+        const newTotalInvested = currentTotalInvested + amountInvested * addedRatio;
+        const weightedAvgBuyPrice = targetUnits > 0 ? Math.round((newTotalInvested / targetUnits) * 100) / 100 : confirmedNav;
 
         await this.assetService.updateAsset(existingAsset.id, {
-          quantity: Math.round(newQty * 1000) / 1000,
+          quantity: Math.round(targetUnits * 1000) / 1000,
           buyPrice: weightedAvgBuyPrice,
           currentPrice: confirmedNav,
           lastUpdatedDate: todayStr,
           navDate: todayStr,
         });
 
-        console.log(`[SipReconciliation] Updated portfolio holding for ${sip.name}: +${allottedUnits} units.`);
+        console.log(`[SipReconciliation] Updated portfolio holding for ${sip.name}: +${addedUnits.toFixed(3)} units.`);
       } else {
         // Create new asset in portfolio
         let assetType = AssetType.MutualFund;
@@ -322,7 +365,7 @@ export class SipReconciliationService {
     const maxTime = instDate + 5 * dayMs;
 
     for (const tx of transactions) {
-      if (tx.type !== TransactionType.Expense) continue;
+      if (tx.type !== TransactionType.Expense && tx.type !== TransactionType.Buy) continue;
 
       const txDate = new Date(tx.date).getTime();
       if (txDate < minTime || txDate > maxTime) continue;
@@ -398,6 +441,7 @@ export class SipReconciliationService {
 
     const ca = clean(a);
     const cb = clean(b);
+    if (!ca || !cb || Math.min(ca.length, cb.length) < 4) return false;
     return ca.includes(cb) || cb.includes(ca);
   }
 }

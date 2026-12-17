@@ -268,7 +268,7 @@ export class HeroSummaryCardComponent {
       return item.subValue;
     }
     if (item.subValue.includes('•')) return item.subValue;
-    return item.subValue;
+    return item.subValue.replace(/\d[\d,]*(\.\d+)?/g, '••••');
   }
 
   onToggleMask(): void {

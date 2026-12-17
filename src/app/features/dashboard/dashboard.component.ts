@@ -1,4 +1,4 @@
-import { Component, OnInit, inject, computed, signal, ChangeDetectionStrategy } from '@angular/core';
+import { Component, inject, computed, signal, effect, ChangeDetectionStrategy } from '@angular/core';
 import { CurrencyPipe, DatePipe, DecimalPipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { AssetService } from '../../services/asset.service';
@@ -27,7 +27,7 @@ import { GoalService } from '../../services/goal.service';
 import { EmiService } from '../../services/emi.service';
 import { SipService } from '../../services/sip.service';
 import { SectionVisibilityService } from '../../services/section-visibility.service';
-import { getAssetInrDayGain, getAssetInrValue } from '../../shared/utils/portfolio-summary.util';
+import { getAssetInrCost, getAssetInrDayGain, getAssetInrValue } from '../../shared/utils/portfolio-summary.util';
 import quotesDataFile from '../../../assets/quotes.json';
 
 @Component({
@@ -48,7 +48,7 @@ import quotesDataFile from '../../../assets/quotes.json';
     styleUrl: './dashboard.component.scss',
     changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class DashboardComponent implements OnInit {
+export class DashboardComponent {
     private assetService = inject(AssetService);
     private txService = inject(TransactionService);
     private snapshotService = inject(SnapshotService);
@@ -66,7 +66,7 @@ export class DashboardComponent implements OnInit {
 
     totalLiabilities = computed(() => this.emiService.summaryMetrics().totalOutstandingBalance);
     totalMonthlyEmi = computed(() => this.emiService.summaryMetrics().totalMonthlyEmi);
-    netWorthAfterDebt = computed(() => Math.max(0, this.totalNetWorth() - this.totalLiabilities()));
+    netWorthAfterDebt = computed(() => this.totalNetWorth() - this.totalLiabilities());
 
     isRefreshing = signal(false);
     lastRefreshed = signal<string | null>(null);
@@ -176,10 +176,7 @@ export class DashboardComponent implements OnInit {
     );
 
     totalCost = computed(() =>
-        this.assets().reduce((sum, a) => {
-            const fx = this.getFxRate(a);
-            return sum + (a.quantity * a.buyPrice * fx);
-        }, 0)
+        this.assets().reduce((sum, a) => sum + getAssetInrCost(a, this.getFxRate(a)), 0)
     );
 
     totalGain = computed(() => this.totalNetWorth() - this.totalCost());
@@ -203,7 +200,7 @@ export class DashboardComponent implements OnInit {
 
     heroMainAmount = computed(() => {
         const val = this.totalLiabilities() > 0 ? this.netWorthAfterDebt() : this.totalNetWorth();
-        return `₹${this.formatInr(val, 0)}`;
+        return `${val < 0 ? '-' : ''}₹${this.formatInr(val, 0)}`;
     });
 
     heroSubLabel = computed(() => {
@@ -335,9 +332,7 @@ export class DashboardComponent implements OnInit {
         if (total === 0) return [];
         const grouped: { [key: string]: number } = {};
         for (const a of this.assets()) {
-            const cp = a.currentPrice > 0 ? a.currentPrice : (a.type === AssetType.Cash || a.type === AssetType.SavingsAccount || a.type === AssetType.RealEstate || a.type === AssetType.Bond || a.type === AssetType.FixedDeposit ? a.buyPrice : 0);
-            const fx = this.getFxRate(a);
-            const val = a.quantity * cp * fx;
+            const val = getAssetInrValue(a, this.getFxRate(a));
 
             let label = 'Other';
             if (a.type === AssetType.USStock || (a.type === AssetType.Stock && this.priceService.isUSAsset(a))) {
@@ -406,9 +401,7 @@ export class DashboardComponent implements OnInit {
 
         const grouped: { [key: string]: number } = {};
         for (const a of this.assets()) {
-            const cp = a.currentPrice > 0 ? a.currentPrice : (a.type === AssetType.Cash || a.type === AssetType.SavingsAccount || a.type === AssetType.RealEstate || a.type === AssetType.Bond || a.type === AssetType.FixedDeposit ? a.buyPrice : 0);
-            const fx = this.getFxRate(a);
-            const val = a.quantity * cp * fx;
+            const val = getAssetInrValue(a, this.getFxRate(a));
             const source = this.getAssetApp(a);
 
             grouped[source] = (grouped[source] || 0) + val;
@@ -457,11 +450,16 @@ export class DashboardComponent implements OnInit {
         return Math.max(...list.map((i) => i.amount), 1);
     });
 
-    async ngOnInit() {
-        // Wait briefly for assets to load, then save a daily snapshot
-        setTimeout(async () => {
-            await this.snapshotService.saveSnapshot(this.assets());
-        }, 1500);
+    private hasTriggeredInitialSnapshot = false;
+
+    constructor() {
+        effect(() => {
+            const list = this.assets();
+            if (list.length > 0 && !this.hasTriggeredInitialSnapshot) {
+                this.hasTriggeredInitialSnapshot = true;
+                void this.snapshotService.saveSnapshot(list);
+            }
+        });
     }
 
     getTransactionIcon(type: TransactionType): string {

@@ -4,7 +4,7 @@ import { AssetService } from './asset.service';
 import { TransactionService } from './transaction.service';
 import { PriceService } from './price.service';
 import { GoogleFinanceService } from './google-finance.service';
-import { CustomChartConfig, TransactionType, AssetType, getAssetAppSource } from '../models/finance.models';
+import { CustomChartConfig, TransactionType, getAssetAppSource } from '../models/finance.models';
 import { toSignal } from '@angular/core/rxjs-interop';
 
 @Injectable({ providedIn: 'root' })
@@ -81,11 +81,9 @@ export class AnalyticsBuilderService {
     }
 
     // THE CORE TRANSFORMATION PIPELINE
-    // Returns a highly reactive computed signal tightly coupled to config AND raw data
-    buildChartData(config: CustomChartConfig) {
-        return computed(() => {
-            const txs = this.transactions() || [];
-            const asts = this.assets() || [];
+    computeChartData(config: CustomChartConfig): { labels: string[]; data: number[] } {
+        const txs = this.transactions() || [];
+        const asts = this.assets() || [];
 
             // 1. Fetch & Base Filtering
             let rawData: any[] = [];
@@ -129,10 +127,20 @@ export class AnalyticsBuilderService {
                 }
             } else {
                 if (filters.dateRange?.startDate) {
-                    startTime = new Date(filters.dateRange.startDate).getTime();
+                    const m = String(filters.dateRange.startDate).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    startTime = m
+                        ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 0, 0, 0, 0).getTime()
+                        : new Date(filters.dateRange.startDate).getTime();
                 }
                 if (filters.dateRange?.endDate) {
-                    endTime = new Date(filters.dateRange.endDate).getTime();
+                    const m = String(filters.dateRange.endDate).trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+                    if (m) {
+                        endTime = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 23, 59, 59, 999).getTime();
+                    } else {
+                        const d = new Date(filters.dateRange.endDate);
+                        d.setHours(23, 59, 59, 999);
+                        endTime = d.getTime();
+                    }
                 }
             }
 
@@ -218,9 +226,9 @@ export class AnalyticsBuilderService {
                 if (config.metric === 'Count') {
                     valueToAdd = 1;
                 } else if (config.dataSource === 'Assets') {
-                    const cp = item.currentPrice > 0 ? item.currentPrice : (item.type === AssetType.Cash || item.type === AssetType.SavingsAccount || item.type === AssetType.RealEstate || item.type === AssetType.Bond || item.type === AssetType.FixedDeposit ? item.buyPrice : 0);
+                    const cp = Number(item.currentPrice) > 0 ? Number(item.currentPrice) : (Number(item.buyPrice) || 0);
                     const fx = this.priceService.isUSAsset(item) ? this.googleFinance.usdToInrRate() : 1;
-                    valueToAdd = item.quantity * cp * fx;
+                    valueToAdd = (Number(item.quantity) || 0) * cp * fx;
                 } else {
                     valueToAdd = Number(item.amount) || 0;
                 }
@@ -276,7 +284,10 @@ export class AnalyticsBuilderService {
                 labels: results.map(r => r.label),
                 data: results.map(r => r.value)
             };
-        });
+    }
+
+    buildChartData(config: CustomChartConfig) {
+        return computed(() => this.computeChartData(config));
     }
 
     /**
